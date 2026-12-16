@@ -1,0 +1,69 @@
+{
+ "schema": "radiolab.wifi.rx_taps/2",
+ "what": "which taps of rx_public.receive(rx, taps=True) stand for each stage of rx_stages.json; a stage with no tap has no public model view (inside a lease, RTL traces). A tap a case never reaches is absent from that case's taps.",
+ "graph": "rx_stages.json",
+ "entry": "rx_public.receive(rx, taps=True)['taps'][stage][name]",
+ "stages": {
+  "front-end": [],
+  "detect": [
+   "detect.autocorr",
+   "detect.power",
+   "detect.detect_offset",
+   "detect.timing_offset"
+  ],
+  "cfo": [
+   "cfo.coarse_hz",
+   "cfo.fine_hz",
+   "cfo.coarse_derotated",
+   "cfo.data_derotated"
+  ],
+  "ofdm": [
+   "ofdm.lltf_tones",
+   "ofdm.data_tones"
+  ],
+  "chest": [
+   "chest.lltf",
+   "chest.noise_var",
+   "chest.htltf"
+  ],
+  "eq/pilot": [
+   "eq/pilot.pilot_phase",
+   "eq/pilot.eq_data",
+   "eq/pilot.pilot_polarity"
+  ],
+  "demap": [
+   "demap.llr"
+  ],
+  "deinterleave": [
+   "deinterleave.llr"
+  ],
+  "bcc": [
+   "bcc.sig_bits",
+   "bcc.depunctured",
+   "bcc.data_bits"
+  ],
+  "ldpc": [
+   "ldpc.codewords",
+   "ldpc.data_bits",
+   "ldpc.status"
+  ],
+  "descramble": [
+   "descramble.bits"
+  ],
+  "fcs": [
+   "fcs.sig_crc_ok",
+   "fcs.sigb_crc_ok"
+  ],
+  "control": [
+   "control.format",
+   "control.lsig",
+   "control.htsig",
+   "control.vhtsiga",
+   "control.vhtsigb"
+  ],
+  "output": [
+   "output.psdu",
+   "output.stage_failed"
+  ]
+ }
+}

@@ -1,0 +1,1935 @@
+{
+ "what": "a recorded sweep of the hosted Wi-Fi RX gateway (RTL simulated in Verilator): per-packet verdicts against the sent bytes, the input hash and the RTL label; no RTL, no traces",
+ "recorded": "2026-12-08T21:31:17+00:00",
+ "product": {
+  "product": "wifi-rx",
+  "title": "Wi-Fi receiver \u00b7 live RTL evaluation",
+  "mode": "rtl_simulation",
+  "description": "Pick a Wi-Fi configuration, a packet count and a channel. The server regenerates the waveform with the public radio-lab TX model and channel, simulates the actual receiver RTL cycle by cycle (Verilator) on every input word, and compares the decoded PSDU bytes with the transmitted MPDU. Requests whose measured time bound exceeds the job time are refused.",
+  "flow": [
+   "Public TX model + channel",
+   "Quantise to 16-bit words",
+   "Receiver RTL (Verilator)",
+   "Byte compare with the transmitted MPDU",
+   "FCS and status per packet"
+  ],
+  "max_frames": 8,
+  "cases": [
+   {
+    "id": "htmf_bcc_mcs0_l100",
+    "label": "HT-MF BCC MCS0, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs0_l1000",
+    "label": "HT-MF BCC MCS0, 1000 B (up to 4 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs1_l100",
+    "label": "HT-MF BCC MCS1, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs1_l1000",
+    "label": "HT-MF BCC MCS1, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs2_l100",
+    "label": "HT-MF BCC MCS2, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs2_l1000",
+    "label": "HT-MF BCC MCS2, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs3_l100",
+    "label": "HT-MF BCC MCS3, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs3_l1000",
+    "label": "HT-MF BCC MCS3, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs4_l100",
+    "label": "HT-MF BCC MCS4, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs4_l1000",
+    "label": "HT-MF BCC MCS4, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs5_l100",
+    "label": "HT-MF BCC MCS5, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs5_l1000",
+    "label": "HT-MF BCC MCS5, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs6_l100",
+    "label": "HT-MF BCC MCS6, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs6_l1000",
+    "label": "HT-MF BCC MCS6, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs7_l100",
+    "label": "HT-MF BCC MCS7, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_bcc_mcs7_l1000",
+    "label": "HT-MF BCC MCS7, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs0_l100",
+    "label": "HT-MF LDPC MCS0, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs0_l1000",
+    "label": "HT-MF LDPC MCS0, 1000 B (up to 4 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs1_l100",
+    "label": "HT-MF LDPC MCS1, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs1_l1000",
+    "label": "HT-MF LDPC MCS1, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs2_l100",
+    "label": "HT-MF LDPC MCS2, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs2_l1000",
+    "label": "HT-MF LDPC MCS2, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs3_l100",
+    "label": "HT-MF LDPC MCS3, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs3_l1000",
+    "label": "HT-MF LDPC MCS3, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs4_l100",
+    "label": "HT-MF LDPC MCS4, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs4_l1000",
+    "label": "HT-MF LDPC MCS4, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs5_l100",
+    "label": "HT-MF LDPC MCS5, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs5_l1000",
+    "label": "HT-MF LDPC MCS5, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs6_l100",
+    "label": "HT-MF LDPC MCS6, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs6_l1000",
+    "label": "HT-MF LDPC MCS6, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs7_l100",
+    "label": "HT-MF LDPC MCS7, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "htmf_ldpc_mcs7_l1000",
+    "label": "HT-MF LDPC MCS7, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs0_l100",
+    "label": "Non-HT BCC MCS0, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs0_l1000",
+    "label": "Non-HT BCC MCS0, 1000 B (up to 4 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs1_l100",
+    "label": "Non-HT BCC MCS1, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs1_l1000",
+    "label": "Non-HT BCC MCS1, 1000 B (up to 6 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs2_l100",
+    "label": "Non-HT BCC MCS2, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs2_l1000",
+    "label": "Non-HT BCC MCS2, 1000 B (up to 7 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs3_l100",
+    "label": "Non-HT BCC MCS3, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs3_l1000",
+    "label": "Non-HT BCC MCS3, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs4_l100",
+    "label": "Non-HT BCC MCS4, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs4_l1000",
+    "label": "Non-HT BCC MCS4, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs5_l100",
+    "label": "Non-HT BCC MCS5, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs5_l1000",
+    "label": "Non-HT BCC MCS5, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs6_l100",
+    "label": "Non-HT BCC MCS6, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs6_l1000",
+    "label": "Non-HT BCC MCS6, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs7_l100",
+    "label": "Non-HT BCC MCS7, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "nonht_bcc_mcs7_l1000",
+    "label": "Non-HT BCC MCS7, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs0_l100",
+    "label": "VHT BCC MCS0, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs0_l1000",
+    "label": "VHT BCC MCS0, 1000 B (up to 4 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs1_l100",
+    "label": "VHT BCC MCS1, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs1_l1000",
+    "label": "VHT BCC MCS1, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs2_l100",
+    "label": "VHT BCC MCS2, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs2_l1000",
+    "label": "VHT BCC MCS2, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs3_l100",
+    "label": "VHT BCC MCS3, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs3_l1000",
+    "label": "VHT BCC MCS3, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs4_l100",
+    "label": "VHT BCC MCS4, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs4_l1000",
+    "label": "VHT BCC MCS4, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs5_l100",
+    "label": "VHT BCC MCS5, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs5_l1000",
+    "label": "VHT BCC MCS5, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs6_l100",
+    "label": "VHT BCC MCS6, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs6_l1000",
+    "label": "VHT BCC MCS6, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs7_l100",
+    "label": "VHT BCC MCS7, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs7_l1000",
+    "label": "VHT BCC MCS7, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs8_l100",
+    "label": "VHT BCC MCS8, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_bcc_mcs8_l1000",
+    "label": "VHT BCC MCS8, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs0_l100",
+    "label": "VHT LDPC MCS0, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs0_l1000",
+    "label": "VHT LDPC MCS0, 1000 B (up to 4 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs1_l100",
+    "label": "VHT LDPC MCS1, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs1_l1000",
+    "label": "VHT LDPC MCS1, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs2_l100",
+    "label": "VHT LDPC MCS2, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs2_l1000",
+    "label": "VHT LDPC MCS2, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs3_l100",
+    "label": "VHT LDPC MCS3, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs3_l1000",
+    "label": "VHT LDPC MCS3, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs4_l100",
+    "label": "VHT LDPC MCS4, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs4_l1000",
+    "label": "VHT LDPC MCS4, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs5_l100",
+    "label": "VHT LDPC MCS5, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs5_l1000",
+    "label": "VHT LDPC MCS5, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs6_l100",
+    "label": "VHT LDPC MCS6, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs6_l1000",
+    "label": "VHT LDPC MCS6, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs7_l100",
+    "label": "VHT LDPC MCS7, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs7_l1000",
+    "label": "VHT LDPC MCS7, 1000 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs8_l100",
+    "label": "VHT LDPC MCS8, 100 B (up to 8 packets)"
+   },
+   {
+    "id": "vht_ldpc_mcs8_l1000",
+    "label": "VHT LDPC MCS8, 1000 B (up to 8 packets)"
+   }
+  ],
+  "controls": [
+   {
+    "id": "case",
+    "label": "Configuration",
+    "type": "select",
+    "options": [
+     {
+      "id": "htmf_bcc_mcs0_l100",
+      "label": "HT-MF BCC MCS0, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs0_l1000",
+      "label": "HT-MF BCC MCS0, 1000 B (up to 4 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs1_l100",
+      "label": "HT-MF BCC MCS1, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs1_l1000",
+      "label": "HT-MF BCC MCS1, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs2_l100",
+      "label": "HT-MF BCC MCS2, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs2_l1000",
+      "label": "HT-MF BCC MCS2, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs3_l100",
+      "label": "HT-MF BCC MCS3, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs3_l1000",
+      "label": "HT-MF BCC MCS3, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs4_l100",
+      "label": "HT-MF BCC MCS4, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs4_l1000",
+      "label": "HT-MF BCC MCS4, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs5_l100",
+      "label": "HT-MF BCC MCS5, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs5_l1000",
+      "label": "HT-MF BCC MCS5, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs6_l100",
+      "label": "HT-MF BCC MCS6, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs6_l1000",
+      "label": "HT-MF BCC MCS6, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs7_l100",
+      "label": "HT-MF BCC MCS7, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_bcc_mcs7_l1000",
+      "label": "HT-MF BCC MCS7, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs0_l100",
+      "label": "HT-MF LDPC MCS0, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs0_l1000",
+      "label": "HT-MF LDPC MCS0, 1000 B (up to 4 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs1_l100",
+      "label": "HT-MF LDPC MCS1, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs1_l1000",
+      "label": "HT-MF LDPC MCS1, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs2_l100",
+      "label": "HT-MF LDPC MCS2, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs2_l1000",
+      "label": "HT-MF LDPC MCS2, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs3_l100",
+      "label": "HT-MF LDPC MCS3, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs3_l1000",
+      "label": "HT-MF LDPC MCS3, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs4_l100",
+      "label": "HT-MF LDPC MCS4, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs4_l1000",
+      "label": "HT-MF LDPC MCS4, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs5_l100",
+      "label": "HT-MF LDPC MCS5, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs5_l1000",
+      "label": "HT-MF LDPC MCS5, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs6_l100",
+      "label": "HT-MF LDPC MCS6, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs6_l1000",
+      "label": "HT-MF LDPC MCS6, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs7_l100",
+      "label": "HT-MF LDPC MCS7, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "htmf_ldpc_mcs7_l1000",
+      "label": "HT-MF LDPC MCS7, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs0_l100",
+      "label": "Non-HT BCC MCS0, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs0_l1000",
+      "label": "Non-HT BCC MCS0, 1000 B (up to 4 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs1_l100",
+      "label": "Non-HT BCC MCS1, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs1_l1000",
+      "label": "Non-HT BCC MCS1, 1000 B (up to 6 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs2_l100",
+      "label": "Non-HT BCC MCS2, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs2_l1000",
+      "label": "Non-HT BCC MCS2, 1000 B (up to 7 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs3_l100",
+      "label": "Non-HT BCC MCS3, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs3_l1000",
+      "label": "Non-HT BCC MCS3, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs4_l100",
+      "label": "Non-HT BCC MCS4, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs4_l1000",
+      "label": "Non-HT BCC MCS4, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs5_l100",
+      "label": "Non-HT BCC MCS5, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs5_l1000",
+      "label": "Non-HT BCC MCS5, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs6_l100",
+      "label": "Non-HT BCC MCS6, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs6_l1000",
+      "label": "Non-HT BCC MCS6, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs7_l100",
+      "label": "Non-HT BCC MCS7, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "nonht_bcc_mcs7_l1000",
+      "label": "Non-HT BCC MCS7, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs0_l100",
+      "label": "VHT BCC MCS0, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs0_l1000",
+      "label": "VHT BCC MCS0, 1000 B (up to 4 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs1_l100",
+      "label": "VHT BCC MCS1, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs1_l1000",
+      "label": "VHT BCC MCS1, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs2_l100",
+      "label": "VHT BCC MCS2, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs2_l1000",
+      "label": "VHT BCC MCS2, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs3_l100",
+      "label": "VHT BCC MCS3, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs3_l1000",
+      "label": "VHT BCC MCS3, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs4_l100",
+      "label": "VHT BCC MCS4, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs4_l1000",
+      "label": "VHT BCC MCS4, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs5_l100",
+      "label": "VHT BCC MCS5, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs5_l1000",
+      "label": "VHT BCC MCS5, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs6_l100",
+      "label": "VHT BCC MCS6, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs6_l1000",
+      "label": "VHT BCC MCS6, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs7_l100",
+      "label": "VHT BCC MCS7, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs7_l1000",
+      "label": "VHT BCC MCS7, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs8_l100",
+      "label": "VHT BCC MCS8, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_bcc_mcs8_l1000",
+      "label": "VHT BCC MCS8, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs0_l100",
+      "label": "VHT LDPC MCS0, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs0_l1000",
+      "label": "VHT LDPC MCS0, 1000 B (up to 4 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs1_l100",
+      "label": "VHT LDPC MCS1, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs1_l1000",
+      "label": "VHT LDPC MCS1, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs2_l100",
+      "label": "VHT LDPC MCS2, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs2_l1000",
+      "label": "VHT LDPC MCS2, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs3_l100",
+      "label": "VHT LDPC MCS3, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs3_l1000",
+      "label": "VHT LDPC MCS3, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs4_l100",
+      "label": "VHT LDPC MCS4, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs4_l1000",
+      "label": "VHT LDPC MCS4, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs5_l100",
+      "label": "VHT LDPC MCS5, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs5_l1000",
+      "label": "VHT LDPC MCS5, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs6_l100",
+      "label": "VHT LDPC MCS6, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs6_l1000",
+      "label": "VHT LDPC MCS6, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs7_l100",
+      "label": "VHT LDPC MCS7, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs7_l1000",
+      "label": "VHT LDPC MCS7, 1000 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs8_l100",
+      "label": "VHT LDPC MCS8, 100 B (up to 8 packets)"
+     },
+     {
+      "id": "vht_ldpc_mcs8_l1000",
+      "label": "VHT LDPC MCS8, 1000 B (up to 8 packets)"
+     }
+    ],
+    "default": "htmf_bcc_mcs3_l100"
+   },
+   {
+    "id": "packets",
+    "label": "Packets",
+    "type": "number",
+    "min": 1,
+    "max": 8,
+    "step": 1,
+    "default": 3
+   },
+   {
+    "id": "snr_db",
+    "label": "SNR (dB)",
+    "type": "number",
+    "min": 0.0,
+    "max": 40.0,
+    "step": 0.5,
+    "default": 30.0
+   },
+   {
+    "id": "cfo_hz",
+    "label": "Carrier frequency offset (Hz)",
+    "type": "number",
+    "min": -100000.0,
+    "max": 100000.0,
+    "step": 1000.0,
+    "default": 50000.0
+   },
+   {
+    "id": "seed",
+    "label": "Channel seed (packet i uses seed + i)",
+    "type": "number",
+    "min": 0,
+    "max": 2147483647,
+    "step": 1,
+    "default": 12030
+   }
+  ],
+  "verdict": {
+   "pass": "every packet decoded byte-exact to the transmitted MPDU with its FCS checked",
+   "fail": "a packet was missed, differs from the transmitted MPDU, or failed its FCS"
+  }
+ },
+ "packets_per_s": 2.3944,
+ "points": {
+  "tx": {
+   "format": "HT-MF",
+   "mcs": 3,
+   "coding": "BCC",
+   "length": 100
+  },
+  "packets": 12,
+  "snr_db": [
+   2,
+   4,
+   6,
+   8,
+   10,
+   12,
+   16,
+   25
+  ],
+  "cfo_hz": 50000.0,
+  "seed": 12030,
+  "label": "HT-MF MCS3 BCC 100B, 12 packets, CFO 50 kHz, seed 12030"
+ },
+ "runs": [
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 2.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "f04dc4588d0db3e5379a073f5fdb2c4c31b2412b8c7785340d4a59315fd4138e",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.352
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 2.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "c575a4e52d029daeeda96e26aca2efb6d48e28371bc90eac26202ee94761c5b7",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 2.27
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 4.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "7f14e53b92ee017d89716ee7843ed0676c7b981f70b9f00265bce9623bd39185",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.325
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 4.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "e565de727d3d5b2e319ab1766b2c17f4df11ca9bec078a8d2bd58184155b03a7",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 2.173
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 6.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "b891dd15859d2296b988d4ef45848a43b26e1181c7d883ad2e1d4395d50f2659",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.313
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 6.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "520cb8ae3b1f658a6f73166f1a14f75a3d4a7264383c9bf796547e175e7c6634",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 2.243
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 8.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 77,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 13,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 53,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 15,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 61,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 6,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 68,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 3,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "76878dda601041cb293125a1dee5bdff5a5259efcda4ec3d3572e62d4027c63a",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.328
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 8.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 60,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 12,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 23,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 0,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 73,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 12,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "d2603d12f677147f2b9fdd26f0962a9f888c33fcaca51bdff824998aa161bb3e",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 2.288
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 10.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 78,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 13,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 97,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 38,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 96,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 64,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "f3eaef4fe1ea4c914e13beb6c66aa80c172a7b95d4d32e933aa89e893f931152",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.3
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 10.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 93,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 57,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 82,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 2,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 99,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 49,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 96,
+      "n_bytes": 100,
+      "fcs_ok": false,
+      "status": "differs",
+      "first_diff": 61,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "f3120454acbc3031826493eb3eed688e550337fa8ce3a2babbde7325d5a9653e",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 1.509
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 12.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 0,
+      "n_bytes": 100,
+      "fcs_ok": null,
+      "status": "missed",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "8c19120c5a9ebe1121f4988143a5f2ba2a5a270e8ab36abd9693679d5c295fb9",
+    "rtl_label": "build72d",
+    "passed": false,
+    "wall_s": 3.331
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 12.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "60201f056825b5a6c939e0c7b8aa33027966f42f6964355acd5e35c8a978b9e3",
+    "rtl_label": "build72d",
+    "passed": true,
+    "wall_s": 1.449
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 16.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "92125e0794f8a72fa482d16e133dbeab1ec548cc6beba530a48795e8dd33fd2f",
+    "rtl_label": "build72d",
+    "passed": true,
+    "wall_s": 2.605
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 16.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "ac615caf9018edf1ac6ab328522d8365884bff320eb62cb1af009f81e3fd383a",
+    "rtl_label": "build72d",
+    "passed": true,
+    "wall_s": 1.51
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 8,
+    "snr_db": 25.0,
+    "cfo_hz": 50000.0,
+    "seed": 12030
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 4,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 5,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 6,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 7,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "19f22cc034eee7d737dcad15549333e016e03bde8b3c6b9036dd914c268d4673",
+    "rtl_label": "build72d",
+    "passed": true,
+    "wall_s": 2.655
+   }
+  },
+  {
+   "request": {
+    "case": "htmf_bcc_mcs3_l100",
+    "packets": 4,
+    "snr_db": 25.0,
+    "cfo_hz": 50000.0,
+    "seed": 12038
+   },
+   "result": {
+    "state": "ok",
+    "rows": [
+     {
+      "index": 0,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 1,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 2,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     },
+     {
+      "index": 3,
+      "bytes_equal": 100,
+      "n_bytes": 100,
+      "fcs_ok": true,
+      "status": "equal",
+      "first_diff": null,
+      "basis": "RTL"
+     }
+    ],
+    "same_input": true,
+    "input_sha256": "f8a249ea517d55ab4e51189e498469b4b8d702bdf8b9b0f149fc726b1a0ff20e",
+    "rtl_label": "build72d",
+    "passed": true,
+    "wall_s": 1.444
+   }
+  }
+ ]
+}

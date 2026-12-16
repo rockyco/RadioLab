@@ -1,0 +1,68 @@
+{
+ "case": "htmf_ldpc_mcs5_l100",
+ "cfg": {
+  "format": "HT-MF",
+  "mcs": 5,
+  "coding": "LDPC",
+  "length": 100,
+  "scrambler_seed": 93
+ },
+ "scenario": {
+  "snr_db": 30.0,
+  "cfo_hz": 50000.0,
+  "seed": 12150
+ },
+ "n_samples": 1040,
+ "input_sha256": "9ab4fc5eeb4beff23cd9e2170b391b8b5573512c80a3c62d88b3f34fb3187ba6",
+ "input_words": "uint32 {Q16, I16} = the ci16_le samples as LE u32",
+ "psdu_hex": "b55d2ca95e74ce223dbe008cd8d5dc38d35da7f67390dcca9a3f3e5ce3c76a5eb0c6c0a38df90ddcbb54288f1ccbddfbadf5818f1e96506ee390d60b7e421ae2b5798259891ad5c4cc07c9a9b0c2e198a31c54b52a0f1a17f1ca0faec8a3dbe592be1d4d",
+ "n_bytes": 100,
+ "fcs_ok": true,
+ "status_hex": "140000400aad",
+ "status_fields": {
+  "format": 1,
+  "lsig": 683,
+  "data_nsym": 4,
+  "stage": 0,
+  "fcs_ok": 0,
+  "agc_code": 20
+ },
+ "status_layout_lsb_first": [
+  [
+   "format",
+   2
+  ],
+  [
+   "lsig",
+   18
+  ],
+  [
+   "data_nsym",
+   15
+  ],
+  [
+   "stage",
+   4
+  ],
+  [
+   "fcs_ok",
+   1
+  ],
+  [
+   "agc_code",
+   6
+  ]
+ ],
+ "tx_psdu_hex": "b55d2ca95e74ce223dbe008cd8d5dc38d35da7f67390dcca9a3f3e5ce3c76a5eb0c6c0a38df90ddcbb54288f1ccbddfbadf5818f1e96506ee390d60b7e421ae2b5798259891ad5c4cc07c9a9b0c2e198a31c54b52a0f1a17f1ca0faec8a3dbe592be1d4d",
+ "psdu_equals_tx": true,
+ "expected_by": {
+  "model": "the protected reference that judges the Wi-Fi RX RTL (build72d source)",
+  "commit": "61c431449e4c1be06a2970d0a95cedb2b2a08f06",
+  "verdict": "pass",
+  "why": "",
+  "pad_words": [
+   512,
+   2048
+  ]
+ }
+}

@@ -1,0 +1,68 @@
+{
+ "case": "vht_ldpc_mcs6_l100",
+ "cfg": {
+  "format": "VHT",
+  "mcs": 6,
+  "coding": "LDPC",
+  "length": 100,
+  "scrambler_seed": 93
+ },
+ "scenario": {
+  "snr_db": 30.0,
+  "cfo_hz": 50000.0,
+  "seed": 13160
+ },
+ "n_samples": 1120,
+ "input_sha256": "298f36d941d0ac141f5d670acb590a7228ccb5948c0a022e8f083a7100d998e3",
+ "input_words": "uint32 {Q16, I16} = the ci16_le samples as LE u32",
+ "psdu_hex": "90eff4fc5b6a95dc59b27e74c659f277caae55e00588964639623c0bc900707bfcf2f3a3015c0e93e987ca1b58624972b32c4486cec485c183c0cb0bc9fb72f925ecba43ed4dc23d5e426fe9042fcf5a79d1bf7bd8620146e8a1b960e9baa1b115a119119786f88bdc449ea219578e49eaea22",
+ "n_bytes": 115,
+ "fcs_ok": true,
+ "status_hex": "140000480c2e",
+ "status_fields": {
+  "format": 2,
+  "lsig": 131851,
+  "data_nsym": 4,
+  "stage": 0,
+  "fcs_ok": 0,
+  "agc_code": 20
+ },
+ "status_layout_lsb_first": [
+  [
+   "format",
+   2
+  ],
+  [
+   "lsig",
+   18
+  ],
+  [
+   "data_nsym",
+   15
+  ],
+  [
+   "stage",
+   4
+  ],
+  [
+   "fcs_ok",
+   1
+  ],
+  [
+   "agc_code",
+   6
+  ]
+ ],
+ "tx_psdu_hex": "90eff4fc5b6a95dc59b27e74c659f277caae55e00588964639623c0bc900707bfcf2f3a3015c0e93e987ca1b58624972b32c4486cec485c183c0cb0bc9fb72f925ecba43ed4dc23d5e426fe9042fcf5a79d1bf7bd8620146e8a1b960e9baa1b115a119119786f88bdc449ea219578e49eaea22",
+ "psdu_equals_tx": true,
+ "expected_by": {
+  "model": "the protected reference that judges the Wi-Fi RX RTL (build72d source)",
+  "commit": "61c431449e4c1be06a2970d0a95cedb2b2a08f06",
+  "verdict": "pass",
+  "why": "",
+  "pad_words": [
+   512,
+   2048
+  ]
+ }
+}

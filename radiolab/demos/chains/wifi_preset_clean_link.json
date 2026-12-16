@@ -1,0 +1,72 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "Clean link",
+ "description": "The default chain itself: 25 dB SNR, 50 ns multipath, 30 kHz CFO; every packet decodes.",
+ "order": 0,
+ "digest": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",
+ "digest_gateway": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",
+ "blocks": [
+  {
+   "name": "source",
+   "kind": "source"
+  },
+  {
+   "name": "mac",
+   "kind": "mac"
+  },
+  {
+   "name": "tx",
+   "kind": "tx"
+  },
+  {
+   "name": "channel",
+   "kind": "channel"
+  },
+  {
+   "name": "rx",
+   "kind": "rx"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  },
+  {
+   "name": "mac_rx",
+   "kind": "mac_rx"
+  }
+ ],
+ "edges": [
+  {
+   "src": "source.data",
+   "dst": "mac.data"
+  },
+  {
+   "src": "mac.psdu",
+   "dst": "tx.psdu"
+  },
+  {
+   "src": "tx.samples",
+   "dst": "channel.in"
+  },
+  {
+   "src": "channel.out",
+   "dst": "rx.in"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "compare.tx"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "compare.rx"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "mac_rx.sent"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "mac_rx.rx"
+  }
+ ]
+}

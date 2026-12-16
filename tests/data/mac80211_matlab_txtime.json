@@ -1,0 +1,293 @@
+{
+ "source": "MATLAB R2026a WLAN Toolbox wlanNonHTConfig transmitTime (tests/mac80211_matlab_txtime.py)",
+ "cases": [
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 14,
+   "matlab_us": 44
+  },
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 20,
+   "matlab_us": 52
+  },
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 100,
+   "matlab_us": 160
+  },
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 1000,
+   "matlab_us": 1360
+  },
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 1500,
+   "matlab_us": 2024
+  },
+  {
+   "mcs": 0,
+   "rate_mbps": 6,
+   "length": 4095,
+   "matlab_us": 5484
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 14,
+   "matlab_us": 36
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 20,
+   "matlab_us": 44
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 100,
+   "matlab_us": 112
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 1000,
+   "matlab_us": 912
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 1500,
+   "matlab_us": 1356
+  },
+  {
+   "mcs": 1,
+   "rate_mbps": 9,
+   "length": 4095,
+   "matlab_us": 3664
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 14,
+   "matlab_us": 32
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 20,
+   "matlab_us": 36
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 100,
+   "matlab_us": 92
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 1000,
+   "matlab_us": 692
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 1500,
+   "matlab_us": 1024
+  },
+  {
+   "mcs": 2,
+   "rate_mbps": 12,
+   "length": 4095,
+   "matlab_us": 2752
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 14,
+   "matlab_us": 28
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 20,
+   "matlab_us": 32
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 100,
+   "matlab_us": 68
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 1000,
+   "matlab_us": 468
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 1500,
+   "matlab_us": 688
+  },
+  {
+   "mcs": 3,
+   "rate_mbps": 18,
+   "length": 4095,
+   "matlab_us": 1844
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 14,
+   "matlab_us": 28
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 20,
+   "matlab_us": 28
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 100,
+   "matlab_us": 56
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 1000,
+   "matlab_us": 356
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 1500,
+   "matlab_us": 524
+  },
+  {
+   "mcs": 4,
+   "rate_mbps": 24,
+   "length": 4095,
+   "matlab_us": 1388
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 14,
+   "matlab_us": 24
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 20,
+   "matlab_us": 28
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 100,
+   "matlab_us": 44
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 1000,
+   "matlab_us": 244
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 1500,
+   "matlab_us": 356
+  },
+  {
+   "mcs": 5,
+   "rate_mbps": 36,
+   "length": 4095,
+   "matlab_us": 932
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 14,
+   "matlab_us": 24
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 20,
+   "matlab_us": 24
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 100,
+   "matlab_us": 40
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 1000,
+   "matlab_us": 188
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 1500,
+   "matlab_us": 272
+  },
+  {
+   "mcs": 6,
+   "rate_mbps": 48,
+   "length": 4095,
+   "matlab_us": 704
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 14,
+   "matlab_us": 24
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 20,
+   "matlab_us": 24
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 100,
+   "matlab_us": 36
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 1000,
+   "matlab_us": 172
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 1500,
+   "matlab_us": 244
+  },
+  {
+   "mcs": 7,
+   "rate_mbps": 54,
+   "length": 4095,
+   "matlab_us": 628
+  }
+ ]
+}

@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 AlgoSilicon Ltd
+"""The vetted preset chains (radiolab/demos/chains/wifi_preset_*.json, radiolab.flow.presets): each checks against
+the registry and runs on Live to the digest its file records; GET api/chain/presets lists the files; POST
+api/chain/preset runs one by name alone (an unknown or path-like name refused) and is allowed on the hosted tier,
+where an arbitrary POST api/chain stays 403; the presets show what they say (clean: no loss, low SNR: loss, the MAC
+stress: several fragments an MSDU); the default and the image runs are unchanged."""
+import os
+import collections
+import json
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from radiolab.demos import wifi_blocks as WB
+from radiolab.demos import wifi_media as M
+from radiolab.demos import wifi_public as P
+from radiolab.demos.wifi_live import Live
+from radiolab.flow import presets as PR
+from radiolab.views.server import make_server
+
+FILES = sorted(WB.CHAINS.glob("wifi_preset_*.json"))
+NAMES = ["clean_link", "multipath_cfo", "iq_imbalance", "interferer", "mac_fragmentation", "low_snr"]
+
+
+def _body(obj) -> dict:
+    return {"body": [json.dumps(obj)]}
+
+
+def _loss(live) -> int:
+    return sum(not r["fcs_ok"] for r in live.session.run["per_packet"])
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    """{name: (live, status, answer)}: each preset applied once on a fresh Live at the start values."""
+    out = {}
+    for name in NAMES:
+        live = Live(tmp_path_factory.mktemp(name))
+        out[name] = (live, *live.api("POST", "/api/chain/preset", _body({"name": name})))
+    return out
+
+
+def test_the_six_files_are_the_presets():
+    assert sorted(f.stem.removeprefix("wifi_preset_") for f in FILES) == sorted(NAMES)
+    for f in FILES:
+        p = json.loads(f.read_text())
+        assert p["title"] and p["description"] and "\n" not in p["description"] and len(p["digest"]) == 64, f.name
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_each_preset_checks_runs_and_reproduces_its_digest(runs, name):
+    live, st, res = runs[name]
+    preset = PR.load(WB.CHAINS / f"wifi_preset_{name}.json")
+    assert live.chain_faults(PR.chain_of(preset)) == []
+    assert st == 200 and res["state"] == "ready" and res["preset"] == name and res["vetted"], res
+    assert res["digest"] == live.run_digest() == PR.expected(preset, "model", live.edition), live.edition
+    assert live.api("GET", "/api/chain", {})[1]["preset"] == name
+
+
+def test_the_list_matches_the_files(tmp_path):
+    st, res = Live(tmp_path).api("GET", "/api/chain/presets", {})
+    assert st == 200 and [p["name"] for p in res["presets"]] == NAMES          # in the files' order
+    for p in res["presets"]:
+        f = json.loads((WB.CHAINS / f"wifi_preset_{p['name']}.json").read_text())
+        assert p == {"name": p["name"], "title": f["title"], "description": f["description"], "digest": f["digest"],
+                     "default": p["name"] == "clean_link"}    # the one preset that is the default chain itself
+
+
+@pytest.mark.parametrize("name", ["nope", "../wifi_link", "wifi_link", "/etc/passwd", "clean_link.json", "", None, 3])
+def test_an_unknown_or_path_like_name_is_refused(tmp_path, name):
+    live = Live(tmp_path)
+    before = live.run_digest()
+    st, res = live.api("POST", "/api/chain/preset", _body({"name": name}))
+    assert st == 404 and res["state"] == "refused" and "no preset" in res["message"]
+    assert live.run_digest() == before and live.preset is None
+    assert live.api("POST", "/api/chain/preset", {"body": ["[1]"]})[0] == 400
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_a_preset_runs_from_the_start_values_and_an_applied_chain_is_custom(tmp_path):
+    """A knob the user moved does not leak into a preset's run; a chain applied after it is the user's own."""
+    live = Live(tmp_path)
+    live.api("POST", "/api/chain/preset", _body({"name": "low_snr"}))
+    assert live.control({"cmd": "set", "block": "tx", "param": "mcs", "value": 5})["state"] == "ready"
+    st, res = live.api("POST", "/api/chain/preset", _body({"name": "clean_link"}))
+    assert res["vetted"] and live.values["channel"]["snr_db"] == 25.0 and live.values["tx"]["mcs"] == 3
+    assert live.api("POST", "/api/chain", _body(WB.default_chain()))[0] == 200
+    assert live.api("GET", "/api/chain", {})[1]["preset"] is None
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_public_allows_the_preset_and_still_refuses_a_chain(tmp_path):
+    app = P.PublicApp(tmp_path, None, None)
+    try:
+        assert [p["name"] for p in app.api("GET", "/api/chain/presets", {})[1]["presets"]] == NAMES
+        st, res = app.api("POST", "/api/chain/preset", _body({"name": "low_snr"}))
+        assert st == 200 and res["state"] == "ready" and res["vetted"], res
+        st, res = app.api("POST", "/api/chain", _body(WB.default_chain()))
+        assert st == 403 and res["message"] == P.CHAIN_LOCAL_ONLY
+        assert app.api("POST", "/api/chain/preset", _body({"name": "../wifi_link"}))[0] == 404
+    finally:
+        app.close()
+
+
+def test_the_server_carries_the_preset_body(tmp_path):
+    """POST api/chain/preset is a body path (BODY_PATHS, BODY_MAX); the page script is served."""
+    live = Live(tmp_path)
+    srv = make_server(live.factory, "127.0.0.1", 0, control=live.control, api=live.api)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        req = urllib.request.Request(base + "/api/chain/preset", json.dumps({"name": "iq_imbalance"}).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            assert r.status == 200 and json.loads(r.read())["preset"] == "iq_imbalance"
+        with urllib.request.urlopen(base + "/api/chain/presets", timeout=30) as r:
+            assert len(json.loads(r.read())["presets"]) == len(NAMES)
+        with urllib.request.urlopen(base + "/chain_presets.js", timeout=30) as r:
+            assert b"applyPreset" in r.read()
+        big = urllib.request.Request(base + "/api/chain/preset", b" " * ((64 << 10) + 1))
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(big, timeout=30)
+        assert e.value.code == 413
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_the_presets_show_what_they_say(runs):
+    assert _loss(runs["clean_link"][0]) == 0
+    if Live.edition != "open":      # the open receiver decodes low_snr whole: test_low_snr_loses_some_under_the_open_rx
+        assert 0 < _loss(runs["low_snr"][0]) < len(runs["low_snr"][0].session.run["per_packet"])
+    assert _loss(runs["interferer"][0]) > 0
+    for name in ("multipath_cfo", "iq_imbalance", "mac_fragmentation"):    # decodable, as intended
+        assert _loss(runs[name][0]) == 0, name
+    live = runs["mac_fragmentation"][0]
+    assert live.values["mac"]["framing"] == "802.11 (standard)" and live.values["source"]["data"] == "image"
+    per_msdu = collections.Counter(p["seq"] for p in (M.parse(bytes(f.data)) for f in live.session._outputs["tx.payload"])
+                                   if p)
+    assert per_msdu and all(n > 1 for n in per_msdu.values()), per_msdu
+
+
+@pytest.mark.skipif(Live.edition != "open", reason="the open receiver's own reading of the low_snr preset")
+@pytest.mark.xfail(strict=True, reason="measured 2026-12-13: the open textbook receiver decodes 12/12 at the preset's "
+                   "14 dB (AlgoSilicon's loses 2/12), so the file's 'some packets are lost' is not what the open edition "
+                   "shows; owed: a decision (an open-edition SNR or description). Strict: a fix makes this fail")
+def test_low_snr_loses_some_under_the_open_rx(runs):
+    assert 0 < _loss(runs["low_snr"][0]) < len(runs["low_snr"][0].session.run["per_packet"])
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_run_digests_unchanged(tmp_path):
+    assert Live(tmp_path / "a", {"tx": {"packets": 3}}).run_digest()[:16] == "6b3cc3efd9e1c1b1"
+    live = Live(tmp_path / "b")
+    assert live.control({"cmd": "set", "block": "source", "param": "data", "value": "image"})["state"] == "ready"
+    assert live.run_digest()[:16] == "c57791b8d78a9533"   # 192.0.2.x since the open export (RFC 5737)
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_a_preset_runs_on_math_whatever_backend_was_selected(tmp_path):
+    """A preset's vetted digest is of the model's run: picked while another backend is selected, it still runs on math
+    and tells the page so (``backend``), and its digest is the file's."""
+    live = Live(tmp_path)
+    bb = live.BACKEND_BLOCK
+    live.backends = lambda: ["math", "rtl"]       # as where the rtl gateway is offered (hosted public, desktop)
+    live.values[bb]["backend"] = "rtl"
+    st, r = live.api("POST", "/api/chain/preset", _body({"name": "low_snr"}))
+    assert st == 200 and r["backend"] == "math" and r["vetted"]
+
+
+GALLERY = Path(os.environ.get("RADIOLAB_DATA") or Path(__file__).resolve().parents[1] / "data") / "rtl_gallery.json"   # RADIOLAB_DATA, as radiolab.desktop reads it
+
+
+@pytest.mark.skipif(not GALLERY.exists(), reason="the public tier's recorded RTL gallery is not on this machine")
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_each_preset_reproduces_its_digest_under_the_public_gateway_recipe(tmp_path, name):
+    """With the recorded RTL gallery (the hosted public tier), random data with its FCS follows the gateway's request
+    recipe, so the model's run is another run; the file records that run's digest too (digest_gateway), and a
+    preset under the model recipe there is still its model digest."""
+    app = P.PublicApp(tmp_path, json.loads(GALLERY.read_text()), None)
+    try:
+        st, res = app.api("POST", "/api/chain/preset", _body({"name": name}))
+        preset = json.loads((WB.CHAINS / f"wifi_preset_{name}.json").read_text())
+        want = PR.expected(preset, res["recipe"], res["edition"])
+        assert st == 200 and res["vetted"] and res["digest"] == res["expected"] == want, (name, res["recipe"])
+    finally:
+        app.close()

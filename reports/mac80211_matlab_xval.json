@@ -1,0 +1,1410 @@
+{
+ "schema": "radiolab.mac80211_xval/1",
+ "matlab": "/opt/MATLAB/R2026a/bin/matlab",
+ "counts": {
+  "cases": 92,
+  "generated": 71,
+  "byte_equal": 71,
+  "matlab_to_ours": 71,
+  "ours_to_matlab": 89,
+  "matlab_decoded": 92,
+  "scapy_cases": 70,
+  "scapy_agree": 70
+ },
+ "not_modelled_by_matlab": "Fragment Number / More Fragments fields and the BlockAckReq frame type (those cases: MATLAB decode only, or Scapy only)",
+ "cases": [
+  {
+   "id": "c000",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c001",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c002",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c003",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c004",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c005",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c006",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c007",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c008",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c009",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c010",
+   "ftype": "Null",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c011",
+   "ftype": "QoS Null",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c012",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c013",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c014",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c015",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c016",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c017",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c018",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c019",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c020",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c021",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c022",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c023",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c024",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c025",
+   "ftype": "Null",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c026",
+   "ftype": "QoS Null",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c027",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c028",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c029",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c030",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c031",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c032",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c033",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c034",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c035",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c036",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c037",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c038",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c039",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c040",
+   "ftype": "Null",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c041",
+   "ftype": "QoS Null",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c042",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c043",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c044",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c045",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c046",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c047",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c048",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c049",
+   "ftype": "Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c050",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c051",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c052",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c053",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c054",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c055",
+   "ftype": "Null",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "gen_error": "You must set \"FrameType\" value to \"QoS Data\" or \"QoS Null\" to set both \"ToDS\" and \"FromDS\" values to true in the MAC frame configuration object.",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c056",
+   "ftype": "QoS Null",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c057",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c058",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c059",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c060",
+   "ftype": "ACK",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c061",
+   "ftype": "ACK",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c062",
+   "ftype": "ACK",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c063",
+   "ftype": "Block Ack",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c064",
+   "ftype": "Block Ack",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c065",
+   "ftype": "Block Ack",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c066",
+   "ftype": "Block Ack",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c067",
+   "ftype": "BlockAckReq",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "not modelled",
+   "ours_to_matlab": false,
+   "o2m_why": "UnsupportedFrameSubtype",
+   "scapy": true
+  },
+  {
+   "id": "c068",
+   "ftype": "BlockAckReq",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "not modelled",
+   "ours_to_matlab": false,
+   "o2m_why": "UnsupportedFrameSubtype",
+   "scapy": true
+  },
+  {
+   "id": "c069",
+   "ftype": "BlockAckReq",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "not modelled",
+   "ours_to_matlab": false,
+   "o2m_why": "UnsupportedFrameSubtype",
+   "scapy": true
+  },
+  {
+   "id": "c070",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c071",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c072",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c073",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c074",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c075",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    0,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c076",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c077",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c078",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c079",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c080",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c081",
+   "ftype": "QoS Data",
+   "format": "Non-HT",
+   "ds": [
+    1,
+    1
+   ],
+   "matlab": "decode only",
+   "ours_to_matlab": true,
+   "o2m_why": "",
+   "scapy": true
+  },
+  {
+   "id": "c082",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c083",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c084",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c085",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c086",
+   "ftype": "QoS Data",
+   "format": "HT-Mixed",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c087",
+   "ftype": "QoS Data",
+   "format": "VHT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c088",
+   "ftype": "QoS Data",
+   "format": "VHT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c089",
+   "ftype": "QoS Data",
+   "format": "VHT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c090",
+   "ftype": "QoS Data",
+   "format": "VHT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  },
+  {
+   "id": "c091",
+   "ftype": "QoS Data",
+   "format": "VHT",
+   "ds": [
+    1,
+    0
+   ],
+   "matlab": "generate+decode",
+   "byte_equal": true,
+   "matlab_to_ours": true,
+   "m2o_why": "",
+   "ours_to_matlab": true,
+   "o2m_why": ""
+  }
+ ]
+}

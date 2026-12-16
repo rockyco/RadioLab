@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+runs/
+cache/
+*.sigmf-data
+!vectors/**/*.sigmf-data
+radiolab/board/c/build/
+/results/

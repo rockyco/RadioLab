@@ -1,0 +1,77 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "Low SNR",
+ "description": "The default chain at 14 dB SNR: near the receiver's threshold, some packets are lost.",
+ "order": 5,
+ "digest": "30343c71311e34f6a4cc3ddbe4904f717cefb15e4803426ba1a1d49b604445ce",
+ "digest_open": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",
+ "digest_gateway": "a3546ab35da6fc4b14c639e6734be9a79cb91c2eed0e9fd1987b974d672e010f",
+ "digest_gateway_open": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",
+ "blocks": [
+  {
+   "name": "source",
+   "kind": "source"
+  },
+  {
+   "name": "mac",
+   "kind": "mac"
+  },
+  {
+   "name": "tx",
+   "kind": "tx"
+  },
+  {
+   "name": "channel",
+   "kind": "channel",
+   "params": {
+    "snr_db": 14.0
+   }
+  },
+  {
+   "name": "rx",
+   "kind": "rx"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  },
+  {
+   "name": "mac_rx",
+   "kind": "mac_rx"
+  }
+ ],
+ "edges": [
+  {
+   "src": "source.data",
+   "dst": "mac.data"
+  },
+  {
+   "src": "mac.psdu",
+   "dst": "tx.psdu"
+  },
+  {
+   "src": "tx.samples",
+   "dst": "channel.in"
+  },
+  {
+   "src": "channel.out",
+   "dst": "rx.in"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "compare.tx"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "compare.rx"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "mac_rx.sent"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "mac_rx.rx"
+  }
+ ]
+}

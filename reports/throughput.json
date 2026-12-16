@@ -1,0 +1,24 @@
+{
+ "backend": "math",
+ "packets": 12,
+ "wall_s": 0.4457681420026347,
+ "packets_per_s": 26.919824162600374,
+ "host": {
+  "processor": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "system": "Linux 7.0.0-44-generic",
+  "machine": "x86_64"
+ },
+ "python": "3.12.3",
+ "numpy": "2.5.2",
+ "date": "2026-12-08T15:35:25+00:00",
+ "rtl": {
+  "backend": "rtl",
+  "basis": "RTL",
+  "rtl_label": "build72d",
+  "packets": 6,
+  "gateway_job_wall_s": 2.051,
+  "packets_per_s": 2.9257,
+  "measured": "packets per wall second of gateway jobs (request sent to result received)",
+  "date": "2026-12-08T15:46:53+00:00"
+ }
+}

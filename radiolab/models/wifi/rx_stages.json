@@ -1,0 +1,286 @@
+{
+ "schema": "radiolab.rx_stages/1",
+ "rtl_pin": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f",
+ "nodes": [
+  {
+   "id": "front-end",
+   "label": "Front end",
+   "function": "Buffering of the received baseband samples"
+  },
+  {
+   "id": "detect",
+   "label": "Packet detection",
+   "function": "L-STF autocorrelation detection and L-LTF cross-correlation symbol timing"
+  },
+  {
+   "id": "cfo",
+   "label": "Frequency offset",
+   "function": "Carrier frequency offset estimation (coarse on the L-STF, fine on the L-LTF) and derotation"
+  },
+  {
+   "id": "ofdm",
+   "label": "OFDM demodulation",
+   "function": "CP removal and 64-point FFT"
+  },
+  {
+   "id": "chest",
+   "label": "Channel estimation",
+   "function": "Per-subcarrier channel estimate from the two L-LTF symbols"
+  },
+  {
+   "id": "eq/pilot",
+   "label": "Equalisation",
+   "function": "Equalisation and pilot-based CPE (common rotation) correction"
+  },
+  {
+   "id": "demap",
+   "label": "Demapping",
+   "function": "Constellation demapping to soft bits (LLRs) and their scaling"
+  },
+  {
+   "id": "deinterleave",
+   "label": "Deinterleaving",
+   "function": "Deinterleaving of the coded bits per OFDM symbol"
+  },
+  {
+   "id": "bcc",
+   "label": "BCC decoding",
+   "function": "Depuncturing and binary convolutional code decoding"
+  },
+  {
+   "id": "ldpc",
+   "label": "LDPC decoding",
+   "function": "Rate recovery and LDPC decoding"
+  },
+  {
+   "id": "descramble",
+   "label": "Descrambling",
+   "function": "Descrambling of the data field (x^7 + x^4 + 1)"
+  },
+  {
+   "id": "fcs",
+   "label": "FCS check",
+   "function": "CRC-32 frame check sequence"
+  },
+  {
+   "id": "control",
+   "label": "Receive control",
+   "function": "SIG field decoding, format detection and receiver sequencing"
+  },
+  {
+   "id": "output",
+   "label": "Output",
+   "function": "PSDU output and receive status"
+  }
+ ],
+ "edges": [
+  {
+   "src": "bcc",
+   "dst": "control"
+  },
+  {
+   "src": "bcc",
+   "dst": "output"
+  },
+  {
+   "src": "cfo",
+   "dst": "control"
+  },
+  {
+   "src": "cfo",
+   "dst": "detect"
+  },
+  {
+   "src": "cfo",
+   "dst": "front-end"
+  },
+  {
+   "src": "cfo",
+   "dst": "output"
+  },
+  {
+   "src": "chest",
+   "dst": "eq/pilot"
+  },
+  {
+   "src": "control",
+   "dst": "bcc"
+  },
+  {
+   "src": "control",
+   "dst": "cfo"
+  },
+  {
+   "src": "control",
+   "dst": "deinterleave"
+  },
+  {
+   "src": "control",
+   "dst": "demap"
+  },
+  {
+   "src": "control",
+   "dst": "detect"
+  },
+  {
+   "src": "control",
+   "dst": "eq/pilot"
+  },
+  {
+   "src": "control",
+   "dst": "fcs"
+  },
+  {
+   "src": "control",
+   "dst": "front-end"
+  },
+  {
+   "src": "control",
+   "dst": "ldpc"
+  },
+  {
+   "src": "control",
+   "dst": "output"
+  },
+  {
+   "src": "deinterleave",
+   "dst": "control"
+  },
+  {
+   "src": "deinterleave",
+   "dst": "demap"
+  },
+  {
+   "src": "demap",
+   "dst": "control"
+  },
+  {
+   "src": "demap",
+   "dst": "deinterleave"
+  },
+  {
+   "src": "demap",
+   "dst": "eq/pilot"
+  },
+  {
+   "src": "descramble",
+   "dst": "output"
+  },
+  {
+   "src": "detect",
+   "dst": "cfo"
+  },
+  {
+   "src": "detect",
+   "dst": "control"
+  },
+  {
+   "src": "detect",
+   "dst": "output"
+  },
+  {
+   "src": "eq/pilot",
+   "dst": "chest"
+  },
+  {
+   "src": "eq/pilot",
+   "dst": "control"
+  },
+  {
+   "src": "eq/pilot",
+   "dst": "demap"
+  },
+  {
+   "src": "fcs",
+   "dst": "control"
+  },
+  {
+   "src": "fcs",
+   "dst": "output"
+  },
+  {
+   "src": "front-end",
+   "dst": "bcc"
+  },
+  {
+   "src": "front-end",
+   "dst": "cfo"
+  },
+  {
+   "src": "front-end",
+   "dst": "chest"
+  },
+  {
+   "src": "front-end",
+   "dst": "control"
+  },
+  {
+   "src": "front-end",
+   "dst": "deinterleave"
+  },
+  {
+   "src": "front-end",
+   "dst": "demap"
+  },
+  {
+   "src": "front-end",
+   "dst": "descramble"
+  },
+  {
+   "src": "front-end",
+   "dst": "detect"
+  },
+  {
+   "src": "front-end",
+   "dst": "eq/pilot"
+  },
+  {
+   "src": "front-end",
+   "dst": "fcs"
+  },
+  {
+   "src": "front-end",
+   "dst": "ldpc"
+  },
+  {
+   "src": "front-end",
+   "dst": "ofdm"
+  },
+  {
+   "src": "front-end",
+   "dst": "output"
+  },
+  {
+   "src": "ldpc",
+   "dst": "control"
+  },
+  {
+   "src": "ldpc",
+   "dst": "output"
+  },
+  {
+   "src": "ofdm",
+   "dst": "control"
+  },
+  {
+   "src": "ofdm",
+   "dst": "eq/pilot"
+  },
+  {
+   "src": "output",
+   "dst": "control"
+  },
+  {
+   "src": "output",
+   "dst": "descramble"
+  },
+  {
+   "src": "output",
+   "dst": "fcs"
+  },
+  {
+   "src": "output",
+   "dst": "ldpc"
+  }
+ ]
+}

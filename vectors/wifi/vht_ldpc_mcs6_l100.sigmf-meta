@@ -1,0 +1,23 @@
+{
+  "global": {
+    "core:datatype": "ci16_le",
+    "core:sample_rate": 20000000.0,
+    "core:version": "1.2.0",
+    "core:num_channels": 1,
+    "core:sha512": "a9bfe1d0d12fe4a07d9046ec35f3868f52b585d9419d877df1c131694b152253cec0baa6310b7256020e7428321c3ffe0cc98d5febd71e49495f8fcd3ce844b9",
+    "core:recorder": "algosilicon-radio-lab",
+    "core:extensions": [
+      {
+        "name": "algosilicon",
+        "version": "1.0.0",
+        "optional": true
+      }
+    ]
+  },
+  "captures": [
+    {
+      "core:sample_start": 0
+    }
+  ],
+  "annotations": []
+}

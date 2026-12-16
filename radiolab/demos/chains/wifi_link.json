@@ -1,0 +1,23 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "Wi-Fi link: source -> MAC -> TX -> channel -> RX -> compare, MAC RX",
+ "blocks": [
+  {"name": "source", "kind": "source"},
+  {"name": "mac", "kind": "mac"},
+  {"name": "tx", "kind": "tx"},
+  {"name": "channel", "kind": "channel"},
+  {"name": "rx", "kind": "rx"},
+  {"name": "compare", "kind": "compare"},
+  {"name": "mac_rx", "kind": "mac_rx"}
+ ],
+ "edges": [
+  {"src": "source.data", "dst": "mac.data"},
+  {"src": "mac.psdu", "dst": "tx.psdu"},
+  {"src": "tx.samples", "dst": "channel.in"},
+  {"src": "channel.out", "dst": "rx.in"},
+  {"src": "tx.payload", "dst": "compare.tx"},
+  {"src": "rx.bytes", "dst": "compare.rx"},
+  {"src": "tx.payload", "dst": "mac_rx.sent"},
+  {"src": "rx.bytes", "dst": "mac_rx.rx"}
+ ]
+}

@@ -1,0 +1,86 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "Interferer",
+ "description": "A tone 3 MHz off the carrier, 15 dB below the signal, on 30 % of every 100 us: the packets it hits are lost.",
+ "order": 3,
+ "digest": "f441cca0870e287c559c3fd610fd59070b1b1a3790e3925d931e375d6c9c68e7",
+ "digest_open": "a3cc958f6aeec68ffe5cad59c7c5ce9121e99f28bd7166638bd7652d6d2a1a7b",
+ "blocks": [
+  {
+   "name": "source",
+   "kind": "source"
+  },
+  {
+   "name": "mac",
+   "kind": "mac"
+  },
+  {
+   "name": "tx",
+   "kind": "tx"
+  },
+  {
+   "name": "channel",
+   "kind": "channel"
+  },
+  {
+   "name": "interferer",
+   "kind": "interferer",
+   "params": {
+    "kind": "tone",
+    "offset_hz": 3000000.0,
+    "power_db": -15.0,
+    "duty": 0.3
+   }
+  },
+  {
+   "name": "rx",
+   "kind": "rx"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  },
+  {
+   "name": "mac_rx",
+   "kind": "mac_rx"
+  }
+ ],
+ "edges": [
+  {
+   "src": "source.data",
+   "dst": "mac.data"
+  },
+  {
+   "src": "mac.psdu",
+   "dst": "tx.psdu"
+  },
+  {
+   "src": "tx.samples",
+   "dst": "channel.in"
+  },
+  {
+   "src": "channel.out",
+   "dst": "interferer.in"
+  },
+  {
+   "src": "interferer.out",
+   "dst": "rx.in"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "compare.tx"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "compare.rx"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "mac_rx.sent"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "mac_rx.rx"
+  }
+ ]
+}

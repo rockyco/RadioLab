@@ -1,0 +1,146 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 AlgoSilicon Ltd -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlgoSilicon Radio Lab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Radio Lab</h1>
+    <button id="release" class="rel-button" type="button" aria-expanded="false" aria-controls="rel-panel" title="this release and its updates" hidden></button>
+    <span id="status" class="status" role="status">connecting</span>
+  </div>
+  <div class="controls">
+    <label class="demo-pick" hidden>Demo <select id="demo" aria-label="demo"></select></label>
+    <label>Backend <select id="backend" aria-label="backend"></select></label>
+    <button id="chain-edit" type="button" aria-pressed="false" hidden>Edit chain</button>
+    <button id="play" type="button" aria-pressed="false">Pause</button>
+    <label>Speed
+      <select id="speed" aria-label="speed">
+        <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+        <option value="1" selected>1x</option><option value="2">2x</option>
+        <option value="4">4x</option><option value="16">16x</option>
+      </select>
+    </label>
+  </div>
+</header>
+<section id="rel-panel" class="rel-panel" aria-label="release" hidden>
+  <header class="in-head">
+    <h2>Release</h2>
+    <span class="in-actions">
+      <button id="rel-check" type="button" title="ask the update source this server was given" hidden>Check for updates</button>
+      <button id="rel-close" type="button">Close</button>
+    </span>
+  </header>
+  <div id="rel-now"></div>
+  <div id="rel-updates" aria-live="polite"></div>
+</section>
+<p class="note"><span id="throughput"></span><span id="run-label"></span><span id="pace"></span></p>
+<p id="replay-end" class="note replay-end" hidden></p>
+<p id="presence" class="note replay-end" role="status" hidden></p>
+<section class="graph" aria-label="flowgraph">
+  <div id="ge-bar" class="ge-bar" hidden aria-live="polite">
+    <span id="ge-state"></span>
+    <label id="ge-preset-box" class="ge-preset" hidden>Preset <select id="ge-preset" title="a vetted chain: picking one runs it"></select></label>
+    <button id="ge-undo" type="button" title="take back the last edit made on the graph">Undo</button>
+    <button id="ge-reset" type="button" title="drop the pending edits: the running chain">Reset</button>
+    <button id="ge-default" type="button" title="the profile's default chain, as a pending edit">Default chain</button>
+    <button id="ge-check" type="button">Check</button>
+    <button id="ge-apply" type="button" title="run the pending chain (the stream restarts)">Apply</button>
+    <span id="ge-msg" class="ge-msg"></span>
+    <ul id="ge-faults" class="ce-faults"></ul>
+  </div>
+  <div id="ge-pop" class="ge-pop" hidden role="dialog" aria-label="edit the picked block or edge"></div>
+  <div id="graphview" class="graphview">
+    <svg id="edges" class="edges" aria-hidden="true"></svg>
+  </div>
+  <p class="caption">The running chain (<b>Edit chain</b> composes another): click or tap a block to open its views and
+    knobs below; its <b>&#x22EF;</b>, a double-click or a long press configures or deletes it here; click an edge's label to
+    insert a block on it. A mouse drags a block to rearrange the graph; on a touch screen a swipe scrolls the page.
+    Each badge names the basis of a view: <b class="basis" data-basis="model">model</b> <b class="basis" data-basis="RTL">RTL</b>
+    <b class="basis" data-basis="board">board</b> <b class="basis" data-basis="reference">reference</b> (an
+    open-source receiver installed on your machine). Double-click a plot to open it large; there scroll or double-click to
+    zoom (Shift: the other axis, or out), drag to move, the ×N badge to go back, Esc to close.</p>
+</section>
+<section id="chainedit" class="chainedit" hidden aria-label="chain editor">
+  <header class="in-head">
+    <h2>Edit chain</h2>
+    <span id="ce-count" class="tag"></span>
+    <span class="in-actions">
+      <button id="ce-check" type="button">Check</button>
+      <button id="ce-apply" type="button">Apply</button>
+      <button id="ce-reset" type="button">Reset to default</button>
+      <button id="ce-save" type="button">Save</button>
+      <button id="ce-load" type="button">Load</button>
+      <input id="ce-file" type="file" accept=".json,application/json" hidden>
+      <button id="ce-close" type="button">Close</button>
+    </span>
+  </header>
+  <div id="ce-palette" class="ce-palette" role="list" aria-label="block kinds"></div>
+  <div id="ce-canvas" class="ce-canvas"><svg id="ce-edges" class="ce-edges"></svg></div>
+  <p class="caption">Click a kind (or drag it onto the canvas) to add a block. Drag from an output port (right) to an
+    input port (left) to connect them: the page refuses an edge the server would (dtype, rate, an input driven twice,
+    an unknown port, a cycle) and says why. Click a block for its params, an edge to select it; &times; or Delete removes
+    the selection (a block the profile needs stays). Check asks the server; Apply runs the chain (the stream restarts);
+    Close without applying keeps the running chain.</p>
+  <p id="ce-msg" class="msg" role="status"></p>
+  <ul id="ce-faults" class="ce-faults"></ul>
+  <div id="ce-params" class="knobs"></div>
+</section>
+<section id="inside" class="inside" hidden aria-label="inside the RX-PHY">
+  <header class="in-head">
+    <h2 id="in-title">Inside the RX-PHY</h2>
+    <span id="in-lease" class="tag"></span>
+    <span class="in-actions">
+      <button id="in-trace" type="button" hidden>Trace this packet</button>
+      <button id="in-fit" type="button">Fit</button>
+      <button id="in-close" type="button">Close</button>
+    </span>
+  </header>
+  <div class="subwrap"><svg id="subsvg" class="subsvg" role="img" aria-label="RX-PHY stage graph"></svg></div>
+  <p class="caption">The receiver's processing stages in receive order, receive control as a band below (its
+    edges dashed; a selected stage lights its edges). Dots: <b class="basis" data-basis="model">model</b> <b class="basis" data-basis="RTL">RTL</b>
+    (the internal stages are shown in a private evaluation) <b class="basis" data-basis="none">no public view</b>. Drag with a mouse or two fingers
+    to pan, Ctrl/Cmd + wheel or a pinch to zoom (one finger scrolls the page); click or tap a stage for its views,
+    its <b>&lt;/&gt;</b> for its Python. A stage tagged <b>knobs</b> has settings of the
+    model's receiver to tune (under the model backend; the RTL build fixes them).</p>
+  <h3 id="in-name" class="in-name"></h3>
+  <p id="in-msg" class="msg"></p>
+  <div id="in-knobs" class="knobs"></div>
+  <main id="in-panels" class="panels"></main>
+</section>
+<section id="inspector" class="inspector" aria-live="polite">
+  <header class="insp-head">
+    <h2 id="insp-title">Select a block</h2>
+    <p id="insp-msg" class="msg"></p>
+  </header>
+  <div id="knobs" class="knobs"></div>
+  <main id="panels" class="panels"></main>
+</section>
+<script src="matlab_colors.js"></script>
+<script src="plots.js"></script>
+<script src="zoom.js"></script>
+<script src="graph.js"></script>
+<script src="words.js"></script>
+<script src="graph_edit.js"></script>
+<script src="chain_presets.js"></script>
+<script src="knobs.js"></script>
+<script src="media.js"></script>
+<script src="code.js"></script>
+<script src="layout.js"></script>
+<script src="app.js"></script>
+<script src="presence.js"></script>
+<script src="draw.js"></script>
+<script src="subgraph.js"></script>
+<script src="kinds.js"></script>
+<script src="inside.js"></script>
+<script src="chain_edit.js"></script>
+<script src="release.js"></script>
+<script src="demos.js"></script>
+</body>
+</html>

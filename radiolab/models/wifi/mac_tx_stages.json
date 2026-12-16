@@ -1,0 +1,30 @@
+{
+ "schema": "radiolab.mac_stages/1",
+ "layers": [
+  {"id": "high", "label": "High MAC: the MSDU (its layers above the MAC, sequence, fragments, security)"},
+  {"id": "low", "label": "Low MAC: the MPDU on the air (header + FCS, A-MPDU, channel access)"}
+ ],
+ "nodes": [
+  {"id": "msdu_in", "layer": "high", "label": "MSDU in",
+   "function": "The MSDU the MAC is handed: LLC/SNAP, IPv4, UDP, then the app layer (the lab app header and a P2V image-link v2 fragment)", "clause": "10.2.7, Annex M"},
+  {"id": "amsdu_tx", "layer": "high", "label": "A-MSDU",
+   "function": "Several MSDUs in one MPDU body as A-MSDU subframes (DA, SA, length, padding), when A-MSDU is on", "clause": "10.11"},
+  {"id": "sequence", "layer": "high", "label": "Sequence number",
+   "function": "One 12-bit sequence number per MSDU (modulo 4096), shared by all of its fragments", "clause": "9.2.4.4"},
+  {"id": "fragment_tx", "layer": "high", "label": "Fragmentation",
+   "function": "An MSDU longer than the threshold cut into fragments: Fragment Number 0, 1, ...; More Fragments on all but the last", "clause": "10.4"},
+  {"id": "ccmp_tx", "layer": "high", "label": "CCMP encrypt",
+   "function": "AES-CCM over each fragment's body with an 8-octet CCMP header and an 8-octet MIC, when protection is on", "clause": "12.5.3.3"},
+  {"id": "mpdu", "layer": "low", "label": "MPDU header + FCS",
+   "function": "802.11 QoS Data header (Frame Control, Duration, Address 1-3, Sequence Control, QoS Control) and the CRC-32 FCS", "clause": "9.3.2.1, 9.2.4.8"},
+  {"id": "ampdu", "layer": "low", "label": "A-MPDU",
+   "function": "Each MPDU behind a 4-octet delimiter (EOF, length, CRC-8, signature 0x4E) padded to 4 octets; every VHT PSDU is an A-MPDU", "clause": "9.7.1, 9.7.2"},
+  {"id": "access", "layer": "low", "label": "Channel access",
+   "function": "EDCA: AIFS, a backoff of slots from the contention window, the frame, SIFS and the Ack; other stations set their NAV from Duration", "clause": "10.23.2.2, 10.3.2.3, 10.3.2.4"}
+ ],
+ "edges": [
+  {"src": "msdu_in", "dst": "amsdu_tx"}, {"src": "amsdu_tx", "dst": "sequence"}, {"src": "sequence", "dst": "fragment_tx"},
+  {"src": "fragment_tx", "dst": "ccmp_tx"}, {"src": "ccmp_tx", "dst": "mpdu"}, {"src": "mpdu", "dst": "ampdu"},
+  {"src": "ampdu", "dst": "access"}
+ ]
+}

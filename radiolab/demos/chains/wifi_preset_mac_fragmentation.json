@@ -1,0 +1,82 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "MAC fragmentation stress",
+ "description": "The test card in 802.11 QoS Data frames with a 256-octet fragmentation threshold: every MSDU in several fragments, defragmented at the receiver.",
+ "order": 4,
+ "settings": {
+  "source": {
+   "data": "image"
+  },
+  "mac": {
+   "framing": "802.11 (standard)"
+  },
+  "tx": {
+   "length": 256
+  }
+ },
+ "digest": "30c6095e7f1d9937ed09975380b46fe13fff1ec7b8895e1ed92eba58e09b0e21",
+ "blocks": [
+  {
+   "name": "source",
+   "kind": "source"
+  },
+  {
+   "name": "mac",
+   "kind": "mac"
+  },
+  {
+   "name": "tx",
+   "kind": "tx"
+  },
+  {
+   "name": "channel",
+   "kind": "channel"
+  },
+  {
+   "name": "rx",
+   "kind": "rx"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  },
+  {
+   "name": "mac_rx",
+   "kind": "mac_rx"
+  }
+ ],
+ "edges": [
+  {
+   "src": "source.data",
+   "dst": "mac.data"
+  },
+  {
+   "src": "mac.psdu",
+   "dst": "tx.psdu"
+  },
+  {
+   "src": "tx.samples",
+   "dst": "channel.in"
+  },
+  {
+   "src": "channel.out",
+   "dst": "rx.in"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "compare.tx"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "compare.rx"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "mac_rx.sent"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "mac_rx.rx"
+  }
+ ]
+}

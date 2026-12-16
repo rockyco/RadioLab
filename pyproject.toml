@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 AlgoSilicon Ltd
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "algosilicon-radio-lab"
+version = "0.2.0"
+description = "Radio flowgraphs whose blocks run on a math model, hosted RTL or an FPGA board, with one view."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+zmq = ["pyzmq"]
+crypto = ["cryptography"]          # CCMP (radiolab.mac80211.ccmp); without it encryption says unavailable
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["radiolab*"]
+
+[tool.setuptools.package-data]
+"radiolab" = ["releases.json"]
+"radiolab.demos" = ["chains/*.json"]
+"radiolab.models.wifi" = ["*.json"]       # the RX and MAC stage graphs, taps and curated code the views read
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

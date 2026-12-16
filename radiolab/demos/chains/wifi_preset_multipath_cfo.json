@@ -1,0 +1,96 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "Multipath + CFO",
+ "description": "The channel split: 300 ns RMS delay spread and a 200 kHz carrier offset at 25 dB SNR; the receiver's equaliser and CFO correction keep every packet.",
+ "order": 1,
+ "digest": "dbbfbcb8748dfe7f75c0fc721600c582c64d040c66336ba197a188f9b7b6d594",
+ "blocks": [
+  {
+   "name": "source",
+   "kind": "source"
+  },
+  {
+   "name": "mac",
+   "kind": "mac"
+  },
+  {
+   "name": "tx",
+   "kind": "tx"
+  },
+  {
+   "name": "multipath",
+   "kind": "multipath",
+   "params": {
+    "delay_spread_ns": 300.0
+   }
+  },
+  {
+   "name": "cfo",
+   "kind": "cfo",
+   "params": {
+    "cfo_hz": 200000.0
+   }
+  },
+  {
+   "name": "awgn",
+   "kind": "awgn",
+   "params": {
+    "snr_db": 25.0
+   }
+  },
+  {
+   "name": "rx",
+   "kind": "rx"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  },
+  {
+   "name": "mac_rx",
+   "kind": "mac_rx"
+  }
+ ],
+ "edges": [
+  {
+   "src": "source.data",
+   "dst": "mac.data"
+  },
+  {
+   "src": "mac.psdu",
+   "dst": "tx.psdu"
+  },
+  {
+   "src": "tx.samples",
+   "dst": "multipath.in"
+  },
+  {
+   "src": "multipath.out",
+   "dst": "cfo.in"
+  },
+  {
+   "src": "cfo.out",
+   "dst": "awgn.in"
+  },
+  {
+   "src": "awgn.out",
+   "dst": "rx.in"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "compare.tx"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "compare.rx"
+  },
+  {
+   "src": "tx.payload",
+   "dst": "mac_rx.sent"
+  },
+  {
+   "src": "rx.bytes",
+   "dst": "mac_rx.rx"
+  }
+ ]
+}

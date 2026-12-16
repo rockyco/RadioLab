@@ -1,0 +1,37 @@
+{
+ "image": {
+  "test card": {
+   "files": [
+    "test_card.jpg"
+   ],
+   "bytes": 2427
+  },
+  "fractal": {
+   "files": [
+    "fractal.jpg"
+   ],
+   "bytes": 3540
+  },
+  "rings": {
+   "files": [
+    "rings.jpg"
+   ],
+   "bytes": 3436
+  }
+ },
+ "video": {
+  "moving card": {
+   "files": [
+    "clip_00.jpg",
+    "clip_01.jpg",
+    "clip_02.jpg",
+    "clip_03.jpg",
+    "clip_04.jpg",
+    "clip_05.jpg",
+    "clip_06.jpg",
+    "clip_07.jpg"
+   ],
+   "bytes": 21671
+  }
+ }
+}

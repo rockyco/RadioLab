@@ -1,0 +1,35 @@
+{
+ "schema": "radiolab.mac_stages/1",
+ "layers": [
+  {"id": "low", "label": "Low MAC: the MPDU off the air (A-MPDU, FCS, address, duplicates, Ack)"},
+  {"id": "high", "label": "High MAC: the MSDU (reorder, decrypt, defragment, A-MSDU, delivery)"}
+ ],
+ "nodes": [
+  {"id": "deaggregate", "layer": "low", "label": "A-MPDU de-aggregation",
+   "function": "The MPDUs of a VHT A-MPDU found by their delimiters: signature 0x4E and the delimiter CRC-8 checked, padding skipped", "clause": "10.12"},
+  {"id": "fcs_check", "layer": "low", "label": "FCS check",
+   "function": "CRC-32 over the MPDU against its FCS; a failed MPDU is dropped", "clause": "9.2.4.8"},
+  {"id": "address_filter", "layer": "low", "label": "Address filter",
+   "function": "Address 1 (RA) against this station's own address; Address 2 (TA) names the sender of this link", "clause": null},
+  {"id": "duplicate", "layer": "low", "label": "Duplicate detection",
+   "function": "A retried MPDU whose TA, sequence number and fragment number were already received is discarded", "clause": "10.3.2.14"},
+  {"id": "ack", "layer": "low", "label": "Ack / BlockAck",
+   "function": "An MPDU received intact with Ack Policy Normal Ack earns an Ack after SIFS; under a Block Ack agreement a BlockAck", "clause": "9.3.1.4, 9.3.1.8"},
+  {"id": "reorder", "layer": "high", "label": "Reorder",
+   "function": "Under a Block Ack agreement, MSDUs held in a window and released in sequence-number order", "clause": "10.25.6.6"},
+  {"id": "decrypt", "layer": "high", "label": "CCMP decrypt",
+   "function": "AES-CCM decryption of a protected MPDU, its MIC checked and its PN against replay", "clause": "12.5.3.4"},
+  {"id": "defragment", "layer": "high", "label": "Defragment",
+   "function": "Fragments of one MSDU joined by Fragment Number until More Fragments is 0, then LLC/SNAP, IPv4 and UDP checked, and the app layer (lab app header, image-link CRC-32)", "clause": "10.5"},
+  {"id": "amsdu_rx", "layer": "high", "label": "A-MSDU de-aggregation",
+   "function": "The MSDUs of an A-MSDU body split by their subframe headers, when A-MSDU Present is set", "clause": "10.11"},
+  {"id": "deliver", "layer": "high", "label": "MSDU delivery",
+   "function": "MSDUs delivered up: app fragments placed into their frame by the frame and sequence numbers of the lab app header; a lost MSDU filled with 0x80; the rebuilt image", "clause": "10.2.7"}
+ ],
+ "edges": [
+  {"src": "deaggregate", "dst": "fcs_check"}, {"src": "fcs_check", "dst": "address_filter"},
+  {"src": "address_filter", "dst": "duplicate"}, {"src": "duplicate", "dst": "ack"}, {"src": "ack", "dst": "reorder"},
+  {"src": "reorder", "dst": "decrypt"}, {"src": "decrypt", "dst": "defragment"}, {"src": "defragment", "dst": "amsdu_rx"},
+  {"src": "amsdu_rx", "dst": "deliver"}
+ ]
+}
