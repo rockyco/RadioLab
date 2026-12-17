@@ -12,8 +12,10 @@ by block or stage name: no path or name from a request reaches ``inspect``. A pu
 source with its file (relative to the package) and line range; a curated one says so (``curated``: true).
 
 Under the open textbook receiver (``RADIOLAB_RX``, ``models/private.py``) the receiver is in this repository: the rx
-listings are its own stage functions (``models/wifi/rx_open.py``) as plain source, never ``rx_code.json``; the hosted
-public tier strips them as it strips every listing (``views/curate.public``, ``demos/wifi_public.py``).
+listings are its own stage functions (``models/wifi/rx_open.py`` and the codes it calls, ``rx_open_codes.py``) as plain
+source, never ``rx_code.json``, for every stage including the six described-only ones (their rule is about
+AlgoSilicon's receiver; the open one is in this repository); the hosted public tier strips them as it strips every
+listing (``views/curate.public``, ``demos/wifi_public.py``).
 """
 from __future__ import annotations
 
@@ -64,14 +66,20 @@ CURATED_NOTE = ("curated from AlgoSilicon's receiver model, which runs on its se
 STAGES = {"front-end": [], **{k: [] for k in ("demap", "deinterleave", "bcc", "ldpc", "fcs", "control")}, **CURATED}
 NOTES = {"front-end": "the model takes the received samples as one buffer; it has no code of its own here"}
 # stages whose model code carries the RTL's configuration (word widths, metric sizes, pattern tables): the Code
-# tab shows their description only (user ruling 2026-12-08)
+# tab shows their description only under AlgoSilicon's receiver (user ruling 2026-12-08); under the open receiver it
+# shows the open receiver's own code for them (OPEN_STAGES)
 DESCRIBED_ONLY = frozenset({"demap", "deinterleave", "bcc", "ldpc", "fcs", "control"})
 DESCRIBED_NOTE = "this stage's model code carries the implementation's configuration and is not shown"
 # the open textbook receiver's functions behind the same coarse stages (models/wifi/rx_open.py), by name
 OPEN_STAGES = {"detect": ["packet_detect", "fine_timing"], "cfo": ["coarse_cfo", "fine_cfo", "derotate"],
                "ofdm": ["fft_symbol"], "chest": ["chest_lltf", "chest_htltf", "chest_joint"],
                "eq/pilot": ["pilot_track", "phase_line", "equalise"], "descramble": ["descramble"],
-               "output": ["receive"]}
+               "demap": ["codes.demap"], "deinterleave": ["codes.deinterleave"],
+               "bcc": ["codes.depuncture", "codes.viterbi"], "ldpc": ["ldpc_rx", "codes.ldpc_decode"],
+               "fcs": ["crc8"], "control": ["parse_lsig", "parse_htsig", "parse_vhtsiga"],
+               "output": ["receive"]}     # a dotted name is looked up through rx_open (codes: rx_open_codes)
+# the open receiver checks the SIG fields' CRC-8 in its fcs stage; the PSDU's CRC-32 is the compare block's
+OPEN_EXTRA = {"fcs": [W.fcs_ok]}
 OPEN_NOTE = "the open textbook receiver (models/wifi/rx_open.py, Apache-2.0), one function a stage"
 for _stage in OPEN_STAGES:      # the open receiver's stages exist whether or not the curated code is here
     STAGES.setdefault(_stage, [])
@@ -82,7 +90,16 @@ def _open_parts(stage: str) -> list[dict] | None:
     if private.receiver() != private.OPEN:
         return None
     rx_open = private.rx_stages()
-    return [_part(getattr(rx_open, n)) for n in OPEN_STAGES.get(stage, [])]
+    return [_part(open_function(rx_open, n)) for n in OPEN_STAGES.get(stage, [])] + \
+        [_part(f) for f in OPEN_EXTRA.get(stage, [])]
+
+
+def open_function(rx_open, name: str):
+    """``name`` (OPEN_STAGES: a fixed table, never a request's) looked up through the open receiver's module."""
+    fn = rx_open
+    for attr in name.split("."):
+        fn = getattr(fn, attr)
+    return fn
 
 
 def _part(fn) -> dict:
@@ -134,11 +151,11 @@ def stage_listing(stage: str, block: str = "rx") -> dict | None:
         return {"title": f"{stage}: the Python it runs", "parts": [_part(f) for f in code[stage]]} if stage in code else None
     if block != "rx" or stage not in STAGES:
         return None
-    if stage in DESCRIBED_ONLY:
+    own = _open_parts(stage)
+    if stage in DESCRIBED_ONLY and own is None:     # AlgoSilicon's receiver: the description only
         from .wifi_inside import STAGES as GRAPH
         what = next(n["function"] for n in GRAPH["nodes"] if n["id"] == stage)
         return {"title": f"{stage}: what it does", "parts": [], "description": what, "note": DESCRIBED_NOTE}
-    own = _open_parts(stage)
     out = {"title": f"{stage}: the receiver model's functions",
            "parts": own if own is not None else [_curated(f) for f in STAGES[stage]]}
     if out["parts"]:

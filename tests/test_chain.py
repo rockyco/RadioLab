@@ -292,14 +292,38 @@ def test_public_refuses_post_desktop_allows(tmp_path):
         desk.close()
 
 
-def test_cli_refuses_a_bad_chain(tmp_path):
+def test_cli_refuses_a_bad_chain(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(_edit(lambda c: c["blocks"].pop())))
     with pytest.raises(C.ChainError, match="unknown block 'mac_rx'"):     # mac_rx optional: its edges dangle
         Live(tmp_path / "c", {"tx": {"packets": 2}}, chain=W.load_chain(bad))
     with pytest.raises(SystemExit) as stop:                                 # the command line: one line, exit 2
-        W.main(["--chain", str(bad), "--packets", "1", "--cache", str(tmp_path / "c2")])
-    assert stop.value.code == 2
+        W.main(["--serve", "--chain", str(bad), "--packets", "1", "--cache", str(tmp_path / "c2")])
+    assert stop.value.code == 2 and "unknown block 'mac_rx'" in capsys.readouterr().err
+
+
+def test_cli_chain_needs_serve_and_the_channel_flags_reach_the_run(tmp_path, capsys, monkeypatch):
+    """--chain acts only on the served demo, so without --serve it is refused (exit 2), never silently ignored;
+    --seed and --cfo-hz reach the run's channel when given, and its own defaults (scenario()'s) stand when not."""
+    from radiolab.demos import wifi_blocks
+    with pytest.raises(SystemExit) as stop:
+        W.main(["--chain", str(wifi_blocks.CHAINS / "wifi_iq.json"), "--packets", "1", "--cache", str(tmp_path / "c")])
+    assert stop.value.code == 2 and "--chain needs --serve" in capsys.readouterr().err
+    seen, real = [], W.scenario
+
+    def spy(*a, **kw):                  # the run's own call names its packets (the graph's defaults call it bare)
+        out = real(*a, **kw)
+        if a:
+            seen.append(out["channel"])
+        return out
+    monkeypatch.setattr(W, "scenario", spy)
+    for n, flags in enumerate(([], ["--seed", "7", "--cfo-hz", "1000"])):
+        assert W.main(["--packets", "1", "--cache", str(tmp_path / f"r{n}"), "--report", str(tmp_path / "t.json"),
+                       *flags]) == 0
+    capsys.readouterr()
+    assert (seen[0]["seed"], seen[0]["cfo_hz"]) == (1, 30e3) and (seen[1]["seed"], seen[1]["cfo_hz"]) == (7, 1000.0)
+    args = W.argparse.Namespace(cfo_hz=None, seed=5)
+    assert W.recorded_channel(args) == {"cfo_hz": 50e3, "seed": 5}       # the hosted RTL and board runs' defaults
 
 
 def test_apply_reports_the_run_digest_and_a_chain_reproduces_its_run(tmp_path):

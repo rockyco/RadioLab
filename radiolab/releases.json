@@ -1,7 +1,31 @@
 [
  {
+  "version": "0.2.1",
+  "date": "2026-12-17",
+  "title": "Fixes to the open edition's words, Code tab and command line",
+  "changes": [
+   "The Low SNR preset's description says what the run shows: near the decoding threshold, an occasional packet is lost over many runs.",
+   "Under the open receiver the Code tab lists its own code for the demapping, deinterleaving, BCC, LDPC, FCS and receive control stages.",
+   "python -m radiolab.demos.wifi: --chain without --serve is refused with one line; --seed and --cfo-hz set the channel of the run they are given to.",
+   "The README names RADIOLAB_RX=open, and 0.2.0 carries its release date."
+  ],
+  "breaking": [],
+  "harness": "6a0494fa566a938293d4620db266e1ef1c41f623",
+  "rtl_pins": {
+   "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
+  },
+  "references": {
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
+  },
+  "plain": [
+   "The low signal-to-noise preset's description now matches what the run shows.",
+   "The open receiver's code is shown for every one of its processing stages.",
+   "Command-line options that had no effect now take effect or say why not."
+  ]
+ },
+ {
   "version": "0.2.0",
-  "date": null,
+  "date": "2026-12-16",
   "title": "A neutral core, the MAC, and a release series",
   "changes": [
    "The flowgraph core (radiolab/flow) is neutral: a demo is a profile over it, and its chain is a file the page can edit, check and run.",
@@ -10,7 +34,7 @@
    "The flowgraph has a release series: this list, the page's release panel, and python -m radiolab.release updates --from SOURCE."
   ],
   "breaking": [],
-  "harness": null,
+  "harness": "4ba5195f8e325628ecf0e2436fb9643390444b08",
   "rtl_pins": {
    "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
   },

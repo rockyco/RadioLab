@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "algosilicon-radio-lab"
-version = "0.2.0"
+version = "0.2.1"
 description = "Radio flowgraphs whose blocks run on a math model, hosted RTL or an FPGA board, with one view."
 readme = "README.md"
 license = { text = "Apache-2.0" }

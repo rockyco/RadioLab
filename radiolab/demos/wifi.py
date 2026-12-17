@@ -379,6 +379,14 @@ def chain_arg(ap: argparse.ArgumentParser, path: Path | None) -> dict | None:
         ap.error(f"--chain: {e}")
 
 
+RECORDED_CHANNEL = {"cfo_hz": 50e3, "seed": 12030}   # the hosted RTL and board runs' channel unless the flags name one
+
+
+def recorded_channel(args) -> dict:
+    """``--cfo-hz`` and ``--seed`` for the hosted RTL and board runs: each flag given, else RECORDED_CHANNEL's."""
+    return {k: type(d)(d if getattr(args, k) is None else getattr(args, k)) for k, d in RECORDED_CHANNEL.items()}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m radiolab.demos.wifi", description=__doc__.splitlines()[0])
     ap.add_argument("--packets", type=int, default=12)
@@ -388,19 +396,24 @@ def main(argv=None) -> int:
     ap.add_argument("--rtl-origin", default=None, help="a hosted Wi-Fi RX gateway origin: adds the rtl backend")
     ap.add_argument("--invitation", type=Path, default=None, help="the gateway invitation file you were given")
     ap.add_argument("--rtl-case", default="htmf_bcc_mcs3_l100", help="the gateway request's configuration id")
-    ap.add_argument("--cfo-hz", type=float, default=50e3)
-    ap.add_argument("--seed", type=int, default=12030)
+    ap.add_argument("--cfo-hz", type=float, default=None, help="the channel's carrier offset in Hz (default: the "
+                    "chain's 30 kHz; with --rtl-origin or --board-url, RECORDED_CHANNEL's 50 kHz)")
+    ap.add_argument("--seed", type=int, default=None, help="the channel's seed (default: the chain's; with "
+                    "--rtl-origin or --board-url, RECORDED_CHANNEL's 12030)")
     ap.add_argument("--rx-backend", default="math", help="rx backend to start on (math | rtl)")
     ap.add_argument("--serve", action="store_true", help="animate the session in the browser")
     ap.add_argument("--port", type=int, default=8091)
     release.add_argument(ap)
     catalogue.add_argument(ap)
-    ap.add_argument("--chain", type=Path, default=None, help="a chain file (radiolab.chain/1) in place of the link's own")
+    ap.add_argument("--chain", type=Path, default=None,
+                    help="with --serve: a chain file (radiolab.chain/1) in place of the link's own")
     ap.add_argument("--rate", type=float, default=1.0, help="playback rate (packets per 0.25 s at 1)")
     ap.add_argument("--board-url", default=None, help="a PS view server (ws://host:port/ws): adds the board backend")
     ap.add_argument("--board-feed", type=Path, default=None, help="the board session's TX pass (tx_feed): model views")
     ap.add_argument("--board-log", type=Path, default=None, help="each board connection's counts, one JSON line each")
     args = ap.parse_args(argv)
+    if args.chain is not None and not args.serve:
+        ap.error("--chain needs --serve: the run without it is the Wi-Fi graph alone, which no chain file changes")
     chain = chain_arg(ap, args.chain)
     from .wifi_live import Live
     demos = catalogue.page(ap, args.demos, Live.DEMO)          # a bad --demos stops here, before any run
@@ -413,7 +426,8 @@ def main(argv=None) -> int:
         return run_rtl(args, demos)
     cache = args.cache or Path(tempfile.mkdtemp(prefix="radiolab-wifi-"))
     session = Session(wifi_graph(), {}, cache, taps=TAPS)
-    session.record(scenario(args.packets, args.snr_db))
+    channel = {k: v for k, v in (("cfo_hz", args.cfo_hz), ("seed", args.seed)) if v is not None}
+    session.record(scenario(args.packets, args.snr_db, **channel))
     rec = session.process()
     tally: dict[str, int] = {}
     for r in rec["per_packet"]:
@@ -427,8 +441,8 @@ def main(argv=None) -> int:
     if not args.serve:
         return 0
     from ..views.server import serve
-    live = Live(cache, {"tx": {"packets": args.packets}, "channel": {"snr_db": args.snr_db}}, **board_kwargs(args),
-                chain=chain)
+    live = Live(cache, {"tx": {"packets": args.packets}, "channel": {"snr_db": args.snr_db, **channel}},
+                **board_kwargs(args), chain=chain)
     serve(live.factory, "127.0.0.1", args.port, args.rate, control=live.control, api=live.api,
           loop=True, next_run=live.next_run, updates=args.updates_from, demos=demos)
     return 0

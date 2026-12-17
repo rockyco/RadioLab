@@ -2,4 +2,4 @@
 # Copyright 2026 AlgoSilicon Ltd
 """AlgoSilicon Radio Lab: radio flowgraphs over math, RTL and board backends."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

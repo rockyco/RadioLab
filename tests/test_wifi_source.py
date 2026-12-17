@@ -61,7 +61,9 @@ def test_the_api_serves_only_named_blocks_and_stages(live):
     assert api("POST", "/api/source", {"block": ["rx"]}) is None
 
 
-def test_the_six_configured_stages_show_their_description_only(live):
+def test_the_six_configured_stages_show_their_description_only(live, monkeypatch):
+    """Not under the open receiver (the next test): RADIOLAB_RX=none takes the path AlgoSilicon's receiver takes."""
+    monkeypatch.setenv("RADIOLAB_RX", "none")
     assert S.DESCRIBED_ONLY == {"demap", "deinterleave", "bcc", "ldpc", "fcs", "control"}
     for s in S.DESCRIBED_ONLY:
         out = S.stage_listing(s)
@@ -80,12 +82,16 @@ def test_under_the_open_receiver_no_code_view_comes_from_rx_code_json(live, monk
     curated_lines = {ln.strip() for c in curated for ln in c.splitlines() if len(ln.strip()) > 12}
     parts = [p for item in S.every_listing(live) for p in item["parts"]]
     assert parts and not [p for p in parts if p.get("curated") or p["code"] in curated]
-    open_lines = [ln.strip() for p in parts if p["file"] == "radiolab/models/wifi/rx_open.py" for ln in p["code"].splitlines()]
+    open_files = {"radiolab/models/wifi/rx_open.py", "radiolab/models/wifi/rx_open_codes.py"}
+    open_lines = [ln.strip() for p in parts if p["file"] in open_files for ln in p["code"].splitlines()]
     assert not curated_lines & set(open_lines)
+    assert S.DESCRIBED_ONLY <= set(S.OPEN_STAGES)       # the six show the open receiver's code, not "not shown"
     for stage, names in S.OPEN_STAGES.items():
         out = S.stage_listing(stage) if stage != "output" else S.block_listing(live, "rx", "math")
-        got = [p["name"] for p in out["parts"] if p["file"] == "radiolab/models/wifi/rx_open.py"]
-        assert got == names and out["note"] == S.OPEN_NOTE, stage
+        own = [p for p in out["parts"] if p["file"].startswith("radiolab/models/wifi/")]
+        assert [p["name"] for p in own] == [n.rsplit(".", 1)[-1] for n in names], stage
+        assert all(p["code"].lstrip().startswith("def ") for p in own), stage
+        assert out["note"] == S.OPEN_NOTE and "not shown" not in out["note"], stage
     hosted = curate.public(S.stage_listing("cfo"))
     assert [p["name"] for p in hosted["parts"]] == S.OPEN_STAGES["cfo"]
     assert all("file" not in p and '"""' not in p["code"] for p in hosted["parts"])

@@ -134,7 +134,7 @@ def test_the_server_carries_the_preset_body(tmp_path):
 @pytest.mark.private   # needs the receiver model: skipped in a clone without it
 def test_the_presets_show_what_they_say(runs):
     assert _loss(runs["clean_link"][0]) == 0
-    if Live.edition != "open":      # the open receiver decodes low_snr whole: test_low_snr_loses_some_under_the_open_rx
+    if Live.edition != "open":      # the open receiver decodes low_snr whole: test_low_snr_says_what_the_open_rx_shows
         assert 0 < _loss(runs["low_snr"][0]) < len(runs["low_snr"][0].session.run["per_packet"])
     assert _loss(runs["interferer"][0]) > 0
     for name in ("multipath_cfo", "iq_imbalance", "mac_fragmentation"):    # decodable, as intended
@@ -147,11 +147,12 @@ def test_the_presets_show_what_they_say(runs):
 
 
 @pytest.mark.skipif(Live.edition != "open", reason="the open receiver's own reading of the low_snr preset")
-@pytest.mark.xfail(strict=True, reason="measured 2026-12-13: the open textbook receiver decodes 12/12 at the preset's "
-                   "14 dB (AlgoSilicon's loses 2/12), so the file's 'some packets are lost' is not what the open edition "
-                   "shows; owed: a decision (an open-edition SNR or description). Strict: a fix makes this fail")
-def test_low_snr_loses_some_under_the_open_rx(runs):
-    assert 0 < _loss(runs["low_snr"][0]) < len(runs["low_snr"][0].session.run["per_packet"])
+def test_low_snr_says_what_the_open_rx_shows(runs):
+    """The open receiver decodes the vetted run whole at the preset's 14 dB, so the description promises no loss within
+    one run (the earlier 'some packets are lost' was not what the open edition shows): its words say 'occasional'."""
+    live = runs["low_snr"][0]
+    text = json.loads(live.presets()["low_snr"].read_text())["description"]
+    assert _loss(runs["low_snr"][0]) == 0 and "occasional" in text and "some packets are lost" not in text
 
 
 @pytest.mark.private   # needs the receiver model: skipped in a clone without it

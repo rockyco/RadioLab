@@ -15,10 +15,10 @@ Without AlgoSilicon's model the open textbook receiver (``models/wifi/rx_open.py
 default is the model's, never typed in here), and ``receive`` raises ``private.PrivateModelMissing``; the demo then
 shows ``NOTE`` where the receiver's views would be.
 
-Only the stages whose code the Code tab shows carry knobs (detect, cfo, ofdm, eq/pilot); the six described-only
-stages (demap, deinterleave, bcc, ldpc, fcs, control) carry none. Under ``rtl`` and ``board`` the knobs are
-greyed: the RTL build fixes these settings, and the model run beside the RTL is at the defaults so that model vs
-RTL stays a comparison of the same receiver.
+Four stages carry knobs (detect, cfo, ofdm, eq/pilot); the six described-only stages (demap, deinterleave, bcc,
+ldpc, fcs, control) carry none, whichever receiver runs (the open receiver's Code tab shows their code). Under
+``rtl`` and ``board`` the knobs are greyed: the RTL build fixes these settings, and the model run beside the RTL is
+at the defaults so that model vs RTL stays a comparison of the same receiver.
 
     KNOBS            [{stage, name, label, type, ..., default, what}]
     DEFAULTS         {name: default}

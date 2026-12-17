@@ -57,7 +57,7 @@ A generic demo graph: source -> channel -> rx -> compare.
 
 Blocks: `source` -> `channel` -> `rx` -> `compare`.
 
-The Wi-Fi receiver in this repository is `radiolab/models/wifi/rx_open.py`, a floating-point receiver written from IEEE 802.11-2020 clauses 17, 19 and 21: one spatial stream, 20 MHz, BCC and LDPC.
+The Wi-Fi receiver in this repository is `radiolab/models/wifi/rx_open.py`, a floating-point receiver written from IEEE 802.11-2020 clauses 17, 19 and 21: one spatial stream, 20 MHz, BCC and LDPC. It is the receiver a clone runs, and the RX-PHY block's note says so. On a machine where AlgoSilicon's receiver is installed, the demo runs that one instead (the note is then absent); `RADIOLAB_RX=open` selects the open receiver there.
 
 ## Architecture
 
@@ -163,7 +163,14 @@ Everything else is listed under What is commercial; `tests/boundary.py` fails if
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
-### 0.2.0 (not released yet): A neutral core, the MAC, and a release series
+### 0.2.1 (2026-12-17): Fixes to the open edition's words, Code tab and command line
+
+- The Low SNR preset's description says what the run shows: near the decoding threshold, an occasional packet is lost over many runs.
+- Under the open receiver the Code tab lists its own code for the demapping, deinterleaving, BCC, LDPC, FCS and receive control stages.
+- python -m radiolab.demos.wifi: --chain without --serve is refused with one line; --seed and --cfo-hz set the channel of the run they are given to.
+- The README names RADIOLAB_RX=open, and 0.2.0 carries its release date.
+
+### 0.2.0 (2026-12-16): A neutral core, the MAC, and a release series
 
 - The flowgraph core (radiolab/flow) is neutral: a demo is a profile over it, and its chain is a file the page can edit, check and run.
 - The Wi-Fi demo opens the receiver, the transmitter and the MAC into their stages, with vetted preset chains.
