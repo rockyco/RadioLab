@@ -29,6 +29,7 @@ from .wifi import NO_RX
 
 BYTES = 64
 WATERFALL_ROWS = 8
+ESTIMATES_NOTE = "The math receiver's own outputs for the latest packet."   # the estimates panel's wording, by message
 # the PPDU field boundaries at 20 MS/s (20 samples per us), from the standard's field durations (IEEE 802.11-2020
 # Table 19-6, 21-5): L-STF 8 us, L-LTF 8, L-SIG 4; HT-SIG 8, HT-STF 4, HT-LTF 4; VHT-SIG-A 8, VHT-STF 4, VHT-LTF 4,
 # VHT-SIG-B 4
@@ -212,7 +213,7 @@ def messages(session, gap: int, views: dict, state: dict | None = None, media: b
             else:
                 yield msg("constellation", "rx", compute.decimate_constellation(f.data))
             yield "estimates", {"block": "rx", "packet": i, "basis": "model", "t": t,
-                                "estimates": f.meta.get("estimates", {})}, None
+                                "estimates": f.meta.get("estimates", {}), "note": ESTIMATES_NOTE}, None
         for f in eps["compare.result"].get(i, []):
             row = f.meta["row"]
             rx = eps["rx.bytes"].get(i, [None])[0]

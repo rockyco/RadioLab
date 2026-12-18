@@ -55,3 +55,20 @@ def test_a_view_of_two_series_is_judged_per_series():
 def test_two_series_that_did_not_change_never_pass():   # the planted not-applied setting
     assert UW._spread_moved(two_series(OUT_BEFORE), two_series(OUT_BEFORE[::-1], 10), views=["spectrum"],
                             settled={"spectrum"}) == ""
+
+
+def test_two_quick_sweeps_of_one_head_list_the_same_states():
+    """The quick sweep takes a knob one step from the value the page holds when it gets there, and looks again at the
+    far bound only when the step moved nothing. Two sweeps of one head (the averaging knob met at 2 in one, at 15 in the
+    other, which also needed the far look) must list the same states, so a smaller count is less coverage."""
+    def labels(loaded, far):
+        out = ["views/*=as loaded", UW._state_label("", "views", "averaging", loaded + 1, False)]
+        return out + ([out[-1] + UW.FAR] if far else []) + [UW._state_label("", "channel", "seed", 7 * loaded, False)]
+    one, two = labels(2, False), labels(15, True)
+    assert one != two
+    assert UW._states(one) == UW._states(two) == ["channel/seed", "views/*=as loaded", "views/averaging"]
+
+
+def test_a_full_sweep_keeps_each_choice_its_own_state():
+    assert UW._states([UW._state_label("rtl:", "views", "nfft", n, True) for n in (64, 128)]) == \
+        ["rtl:views/nfft=128", "rtl:views/nfft=64"]

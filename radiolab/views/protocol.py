@@ -29,6 +29,25 @@ STATUS = "status"   # the server's state after a browser command: processing | r
 BASES = ("model", "RTL", "board", "reference")
 DTYPES = {"f32": 4, "u8": 1}
 KEEP_SIZE = 4      # a kept sample: float32
+# A row judged against an estimate (another receiver's output, not the stimulus's truth) agrees or disagrees with
+# it; only a truth reference reads pass or fail (the core rule, 2026-12-18), on every profile.
+REFERENCE_KINDS = ("truth", "estimate")
+ESTIMATE_VERDICTS = {"pass": "agrees", "fail": "disagrees", "no_tolerance": "not_judged"}
+# A row's verdicts: judged (pass/fail; agrees/disagrees against an estimate); 'no_tolerance' (a declared null);
+# 'not_judged' (a value is there, or its record says why the packet was refused by design, but nothing judges it:
+# no tolerance for this packet); 'could_not_run' (a value or reference that does not exist, no known cause).
+VERDICTS = ("pass", "fail", "agrees", "disagrees", "no_tolerance", "not_judged", "could_not_run")
+# A row against an estimate is never passed or failed: it agrees, disagrees, is not judged, or could not run.
+ESTIMATE_ALLOWED = ("agrees", "disagrees", "not_judged", "could_not_run")
+
+
+def _estimate_rows(header: dict) -> None:
+    for r in header.get("rows") or []:
+        if isinstance(r, dict) and r.get("reference_kind") == "estimate" and "verdict" in r \
+                and r["verdict"] not in ESTIMATE_ALLOWED:
+            said = ESTIMATE_VERDICTS.get(r["verdict"], "not_judged")
+            raise ValueError(f"estimates row {r.get('name')!r} is judged against an estimate: its verdict is "
+                             f"{said!r}, never {r['verdict']!r}")
 
 
 def _check(header: dict, body: bytes | None) -> None:
@@ -43,6 +62,8 @@ def _check(header: dict, body: bytes | None) -> None:
         raise ValueError(f"unknown view {view!r}; expected one of {VIEWS}")
     if header.get("basis") not in BASES:
         raise ValueError(f"basis must be one of {BASES}, got {header.get('basis')!r}")
+    if view == "estimates":
+        _estimate_rows(header)
     if body is None:
         return
     dtype, shape = header.get("dtype"), header.get("shape")

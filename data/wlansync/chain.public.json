@@ -1,0 +1,758 @@
+{
+ "schema": "radiolab.chain/1",
+ "title": "wlansync_zu: the design's own sync chain",
+ "design": {
+  "name": "wlansync_zu",
+  "from": "Python2HLS: the design's own processing chain",
+  "commit": "7ecaa8f9b",
+  "digest": "sha256:19929386925b74ab13b20633f7a80713a38937f7eff2d5c1cf97635fe157d950",
+  "emitter": "p2h.observe/1",
+  "sample_rate_hz": 20000000.0,
+  "clock_hz": 320000000.0
+ },
+ "kinds": [
+  {
+   "name": "capture",
+   "title": "Air capture",
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "c64",
+     "label": "IQ",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "views": [
+    "envelope",
+    "spectrum"
+   ]
+  },
+  {
+   "name": "prefilter",
+   "title": "Prefilter",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "c64",
+     "label": "IQ",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "views": [
+    "spectrum",
+    "envelope"
+   ]
+  },
+  {
+   "name": "metric",
+   "title": "Detector metric",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "views": [
+    "correlation"
+   ]
+  },
+  {
+   "name": "detect",
+   "title": "Packet detect",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    },
+    {
+     "name": "o1",
+     "dtype": "rec",
+     "label": "marks"
+    },
+    {
+     "name": "o2",
+     "dtype": "rec",
+     "label": "window"
+    }
+   ],
+   "views": [
+    "envelope"
+   ]
+  },
+  {
+   "name": "estimate",
+   "title": "Offset estimate",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "rec",
+     "label": "window"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "rec",
+     "label": "estimates"
+    }
+   ],
+   "views": [
+    "estimates"
+   ]
+  },
+  {
+   "name": "output",
+   "title": "Align and derotate",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "rec",
+     "label": "marks"
+    },
+    {
+     "name": "i1",
+     "dtype": "c64",
+     "label": "samples",
+     "rate_hz": 20000000.0
+    },
+    {
+     "name": "i2",
+     "dtype": "rec",
+     "label": "estimates"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "o0",
+     "dtype": "c64",
+     "label": "aligned",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "views": [
+    "correlation"
+   ]
+  },
+  {
+   "name": "compare",
+   "title": "Compare with the referee",
+   "note": "Every point of this capture against its reference stream.",
+   "inputs": [
+    {
+     "name": "i0",
+     "dtype": "c64",
+     "label": "aligned",
+     "rate_hz": 20000000.0
+    }
+   ],
+   "outputs": [],
+   "views": [
+    "tiles"
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "name": "capture",
+   "kind": "capture"
+  },
+  {
+   "name": "prefilter",
+   "kind": "prefilter"
+  },
+  {
+   "name": "metric",
+   "kind": "metric"
+  },
+  {
+   "name": "detect",
+   "kind": "detect"
+  },
+  {
+   "name": "estimate",
+   "kind": "estimate"
+  },
+  {
+   "name": "output",
+   "kind": "output"
+  },
+  {
+   "name": "compare",
+   "kind": "compare"
+  }
+ ],
+ "edges": [
+  {
+   "src": "capture.o0",
+   "dst": "prefilter.i0"
+  },
+  {
+   "src": "prefilter.o0",
+   "dst": "metric.i0"
+  },
+  {
+   "src": "metric.o0",
+   "dst": "detect.i0"
+  },
+  {
+   "src": "detect.o0",
+   "dst": "output.i1"
+  },
+  {
+   "src": "detect.o1",
+   "dst": "output.i0"
+  },
+  {
+   "src": "detect.o2",
+   "dst": "estimate.i0"
+  },
+  {
+   "src": "estimate.o0",
+   "dst": "output.i2"
+  },
+  {
+   "src": "output.o0",
+   "dst": "compare.i0"
+  }
+ ],
+ "points": [
+  {
+   "id": "p0",
+   "port": "capture.o0",
+   "form": "samples",
+   "public": false,
+   "fields": [
+    {
+     "name": "re",
+     "f": 15,
+     "unit": ""
+    },
+    {
+     "name": "im",
+     "f": 15,
+     "unit": ""
+    },
+    {
+     "name": "last",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "user",
+     "f": 0,
+     "unit": ""
+    }
+   ]
+  },
+  {
+   "id": "p1",
+   "edge": "prefilter.o0 -> metric.i0",
+   "form": "samples",
+   "public": true,
+   "fields": [
+    {
+     "name": "real",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "imag",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "last",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "empty",
+     "f": 0,
+     "unit": ""
+    }
+   ]
+  },
+  {
+   "id": "p6",
+   "edge": "metric.o0 -> detect.i0",
+   "form": "samples",
+   "public": false,
+   "fields": [
+    {
+     "name": "real",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "imag",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "last",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "empty",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "valid",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "above",
+     "f": 0,
+     "unit": ""
+    }
+   ]
+  },
+  {
+   "id": "p2",
+   "edge": "detect.o0 -> output.i1",
+   "form": "samples",
+   "public": true,
+   "fields": [
+    {
+     "name": "real",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "imag",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "last",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "empty",
+     "f": 0,
+     "unit": ""
+    }
+   ]
+  },
+  {
+   "id": "p3",
+   "edge": "detect.o1 -> output.i0",
+   "form": "events",
+   "public": false,
+   "fields": [
+    {
+     "name": "kind",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "index",
+     "f": 0,
+     "unit": "sample"
+    }
+   ],
+   "labels": [
+    {
+     "value": 0,
+     "label": "drop"
+    },
+    {
+     "value": 1,
+     "label": "keep"
+    },
+    {
+     "value": 2,
+     "label": "end"
+    }
+   ]
+  },
+  {
+   "id": "p4",
+   "edge": "detect.o2 -> estimate.i0",
+   "form": "events",
+   "public": true,
+   "fields": [
+    {
+     "name": "kind",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "real",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "imag",
+     "f": 11,
+     "unit": ""
+    },
+    {
+     "name": "start",
+     "f": 0,
+     "unit": "sample"
+    }
+   ],
+   "labels": [
+    {
+     "value": 0,
+     "label": "begin"
+    },
+    {
+     "value": 1,
+     "label": "sample"
+    },
+    {
+     "value": 2,
+     "label": "short"
+    },
+    {
+     "value": 3,
+     "label": "none"
+    }
+   ]
+  },
+  {
+   "id": "p5",
+   "edge": "estimate.o0 -> output.i2",
+   "form": "events",
+   "public": true,
+   "fields": [
+    {
+     "name": "kind",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "packet",
+     "f": 0,
+     "unit": "sample"
+    },
+    {
+     "name": "inc",
+     "f": 23,
+     "unit": "Hz",
+     "scale": 20000000.0
+    },
+    {
+     "name": "start",
+     "f": 0,
+     "unit": "sample"
+    },
+    {
+     "name": "timing",
+     "f": 0,
+     "unit": "sample"
+    },
+    {
+     "name": "status",
+     "f": 0,
+     "unit": "",
+     "values": [
+      {
+       "value": 0,
+       "label": "ok"
+      },
+      {
+       "value": 1,
+       "label": "no packet detected"
+      },
+      {
+       "value": 2,
+       "label": "the packet ends inside the timing search buffer"
+      },
+      {
+       "value": 3,
+       "label": "timing offset"
+      }
+     ]
+    },
+    {
+     "name": "inc_coarse",
+     "f": 23,
+     "unit": "Hz",
+     "scale": 20000000.0
+    },
+    {
+     "name": "inc_total",
+     "f": 23,
+     "unit": "Hz",
+     "scale": 20000000.0
+    }
+   ],
+   "labels": [
+    {
+     "value": 0,
+     "label": "ok"
+    },
+    {
+     "value": 1,
+     "label": "refused"
+    },
+    {
+     "value": 2,
+     "label": "none"
+    }
+   ]
+  },
+  {
+   "id": "out",
+   "port": "output.o0",
+   "form": "samples",
+   "public": true,
+   "fields": [
+    {
+     "name": "re",
+     "f": 13,
+     "unit": ""
+    },
+    {
+     "name": "im",
+     "f": 13,
+     "unit": ""
+    },
+    {
+     "name": "last",
+     "f": 0,
+     "unit": ""
+    },
+    {
+     "name": "user",
+     "f": 0,
+     "unit": ""
+    }
+   ],
+   "where": {
+    "field": "user",
+    "in": [
+     0,
+     1
+    ]
+   }
+  }
+ ],
+ "views": {
+  "capture": {
+   "envelope": {
+    "of": "p0"
+   },
+   "spectrum": {
+    "of": "p0"
+   }
+  },
+  "prefilter": {
+   "spectrum": {
+    "of": "p1"
+   },
+   "envelope": {
+    "of": "p1"
+   }
+  },
+  "metric": {
+   "correlation": {
+    "series": "lstf_metric",
+    "of": "p1",
+    "lag": 16,
+    "window": 48,
+    "norm": "later",
+    "threshold": 0.5,
+    "plateau": 32,
+    "marker": {
+     "of": "p4",
+     "label": "begin",
+     "field": "start",
+     "frame": "p1",
+     "name": "detector trigger (window start)"
+    },
+    "source": "The detector's metric, computed from the filtered samples; it differs from the design's own fixed-point test only by rounding. The marker is where the design's detector fired.",
+    "flag": {
+     "of": "p6",
+     "field": "above",
+     "where": {
+      "field": "valid",
+      "in": [
+       1
+      ]
+     },
+     "lag": 63,
+     "source": "Where the design found the metric above its threshold over a full window, shifted to line up with the metric",
+     "label": "per-sample threshold test (above, where valid)"
+    }
+   }
+  },
+  "detect": {
+   "envelope": {
+    "of": "p2",
+    "marker": {
+     "of": "p4",
+     "label": "detected",
+     "field": "start",
+     "frame": "p2",
+     "name": "detector trigger (window start)"
+    }
+   }
+  },
+  "estimate": {
+   "estimates": {
+    "rows": [
+     {
+      "name": "coarse CFO",
+      "of": "p5",
+      "label": "ok",
+      "field": "inc_coarse",
+      "unit": "Hz",
+      "reference": {
+       "per": "stimulus.packets[n].cfo_hz"
+      },
+      "tolerance": {
+       "k": 3,
+       "leg": "coarse",
+       "per": "stimulus.packets[n].tolerance_hz.coarse",
+       "expected_flag_rate": 0.0027,
+       "source": "three standard deviations of the estimator's error at the capture's signal-to-noise ratio, from the theoretical bound checked by simulation"
+      }
+     },
+     {
+      "name": "fine CFO (residual)",
+      "of": "p5",
+      "label": "ok",
+      "expr": "inc_total - inc_coarse",
+      "unit": "Hz",
+      "reference": {
+       "per": "stimulus.packets[n].cfo_hz",
+       "less": "inc_coarse"
+      },
+      "tolerance": {
+       "k": 3,
+       "leg": "total",
+       "per": "stimulus.packets[n].tolerance_hz.total",
+       "expected_flag_rate": 0.0027,
+       "source": "three standard deviations of the estimator's error at the capture's signal-to-noise ratio, from the theoretical bound checked by simulation"
+      }
+     },
+     {
+      "name": "total CFO",
+      "of": "p5",
+      "label": "ok",
+      "field": "inc_total",
+      "unit": "Hz",
+      "reference": {
+       "per": "stimulus.packets[n].cfo_hz"
+      },
+      "tolerance": {
+       "k": 3,
+       "leg": "total",
+       "per": "stimulus.packets[n].tolerance_hz.total",
+       "expected_flag_rate": 0.0027,
+       "source": "three standard deviations of the estimator's error at the capture's signal-to-noise ratio, from the theoretical bound checked by simulation"
+      }
+     },
+     {
+      "name": "packet start",
+      "of": "p5",
+      "label": "ok",
+      "field": "packet",
+      "unit": "sample",
+      "reference": {
+       "per": "stimulus.packets[n].packet"
+      },
+      "tolerance": {
+       "per": "stimulus.packets[n].tolerance.packet",
+       "source": "16 samples: the 802.11 guard interval at 20 MHz (0.8 microseconds), the detection criterion the stage 0 model is judged by"
+      }
+     },
+     {
+      "name": "status",
+      "of": "p5",
+      "field": "status",
+      "unit": "",
+      "tolerance": 0,
+      "reference": {
+       "per": "stimulus.packets[n].status"
+      }
+     }
+    ]
+   }
+  },
+  "output": {
+   "correlation": {
+    "series": "trace",
+    "of": "out",
+    "window": [
+     0,
+     320
+    ],
+    "marker": {
+     "of": "p5",
+     "label": "ok",
+     "field": "packet",
+     "frame": "out",
+     "at": 0,
+     "name": "estimated packet start"
+    },
+    "source": "The packet's preamble as the design outputs it, from its estimated packet start: the short training field, then the long one",
+    "title": "aligned preamble",
+    "marks": [
+     {
+      "at": 0,
+      "label": "L-STF"
+     },
+     {
+      "at": 160,
+      "label": "L-LTF GI"
+     },
+     {
+      "at": 192,
+      "label": "L-LTF"
+     }
+    ]
+   }
+  },
+  "compare": {
+   "tiles": {
+    "of": [
+     "p1",
+     "p6",
+     "p2",
+     "p3",
+     "p4",
+     "p5",
+     "out"
+    ]
+   }
+  }
+ }
+}

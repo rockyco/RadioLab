@@ -32,6 +32,15 @@ def test_one_version_everywhere():
     assert text.split("held by tests/test_release.py -->\n")[1].split("<!-- /releases -->")[0] == R.notes(R.load())
 
 
+@pytest.mark.skipif((REPO / "open").is_dir(), reason="a lab checkout may hold the next release undated; the "
+                    "published tree (which carries no open/ manifest) never does")
+def test_a_published_tree_is_a_dated_release():
+    """The release check runs this in a clone of the published repo: a push of an undated version fails it (0.2.0 was
+    published saying 'not released yet', 2026-12-16)."""
+    assert R.current()["date"] and re.fullmatch(r"[0-9a-f]{40}", R.current()["harness"] or "")
+    assert "not released" not in (REPO / "README.md").read_text()
+
+
 def test_the_newest_release_pins_the_stage_graph_it_ships():
     assert R.current()["rtl_pins"]["wifi_rx"] == json.loads((REPO / "radiolab/models/wifi/rx_stages.json").read_text())["rtl_pin"]
 

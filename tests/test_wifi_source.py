@@ -97,6 +97,55 @@ def test_under_the_open_receiver_no_code_view_comes_from_rx_code_json(live, monk
     assert all("file" not in p and '"""' not in p["code"] for p in hosted["parts"])
 
 
+def _modes():
+    from radiolab.models import private
+    return ["open", "none"] + (["private"] if private.available() else [])
+
+
+@pytest.mark.parametrize("mode", _modes())
+def test_every_code_button_shows_the_code_that_runs_where_it_is_in_this_tree(live, monkeypatch, mode):
+    """For every receiver the demo can select and every backend: each block's button lists its math function (always in
+    this tree; the RTL and the board run elsewhere and say so); each stage's button, where the code that runs is in this
+    tree (the open receiver's stages, the MAC's), lists that code from this tree, never a description or a curated
+    copy (0.2.0's open edition showed 'not shown' for six stages whose open code it carried). A stage listing takes no
+    backend (wifi_inside serves it by stage alone), so it holds for every backend. Only AlgoSilicon's receiver, whose
+    code is not here, may show curated code or a description."""
+    from radiolab.demos.wifi_inside import STAGES as GRAPH
+    from radiolab.models import private
+    monkeypatch.setenv("RADIOLAB_RX", mode)
+    here = private.receiver() == private.OPEN
+    for b in live.graph.order():
+        for backend in ("math", "rtl", "board"):
+            out = S.block_listing(live, b.name, backend)
+            assert out and out["parts"] and out["parts"][0]["file"].startswith("radiolab/"), (b.name, backend)
+    for node in GRAPH["nodes"]:
+        out = S.stage_listing(node["id"])
+        assert out is not None, node["id"]
+        if here and node["id"] not in S.NOTES:
+            assert out["parts"] and all(p["file"].startswith("radiolab/") and not p.get("curated") for p in out["parts"]), \
+                node["id"]
+            assert "description" not in out and "not shown" not in out.get("note", ""), node["id"]
+        else:
+            assert out["parts"] or out.get("description") or node["id"] in S.NOTES, node["id"]
+    for block, code in S.MAC_INSIDES.items():
+        for stage in code():
+            out = S.stage_listing(stage, block)
+            assert out["parts"] and all(p["file"].startswith("radiolab/") for p in out["parts"]), (block, stage)
+
+
+def test_a_stage_with_no_code_here_says_why_never_an_empty_card(monkeypatch):
+    """The clone with no receiver (RADIOLAB_RX=none) and no curated code (the open edition carries no rx_code.json):
+    no stage's button may open an empty card. Every stage then lists code, or says what it does and why its code is
+    not shown (4fa61ac's open edition opened 'detect: the receiver model's functions' with nothing in it)."""
+    from radiolab.demos.wifi_inside import STAGES as GRAPH
+    monkeypatch.setenv("RADIOLAB_RX", "none")
+    monkeypatch.setattr(S, "STAGES", {k: [] for k in S.STAGES})     # the open edition's: no curated code
+    for node in GRAPH["nodes"]:
+        out = S.stage_listing(node["id"])
+        assert out["parts"] or (out.get("description") and out.get("note")) or (
+            node["id"] in S.NOTES and out.get("note") == S.NOTES[node["id"]]), node["id"]
+
+
 def test_under_rtl_the_code_is_the_model_with_a_note(live):
     out = S.block_listing(live, "rx", "rtl")
     assert "not shown" in out["note"] and all(p["file"].startswith("radiolab/") or p.get("curated")

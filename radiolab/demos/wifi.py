@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import release
+from .. import cli, release
 from ..core import Block, Frame, Graph, Port
 from ..core.session import Session
 from ..models import wifi as model
@@ -414,6 +414,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.chain is not None and not args.serve:
         ap.error("--chain needs --serve: the run without it is the Wi-Fi graph alone, which no chain file changes")
+    cli.needs(ap, args, {"port": ("serve", "rtl_origin"), "rate": ("serve", "rtl_origin"), "demos": ("serve", "rtl_origin"),
+                         "rx_backend": ("rtl_origin",), "invitation": ("rtl_origin",), "rtl_case": ("rtl_origin",),
+                         "board_url": ("serve",), "board_feed": ("board_url",), "board_log": ("board_url",),
+                         "updates_from": ("serve",)})
+    if args.rtl_origin and args.invitation is None:
+        ap.error("--rtl-origin needs --invitation: the gateway admits a run only with the invitation you were given")
     chain = chain_arg(ap, args.chain)
     from .wifi_live import Live
     demos = catalogue.page(ap, args.demos, Live.DEMO)          # a bad --demos stops here, before any run

@@ -12,8 +12,9 @@ from typing import Callable
 
 import numpy as np
 
-# c64: complex samples; i16x2: fixed-point I/Q words; u8: bytes; f32: reals; llr8: soft bits.
-DTYPES = frozenset({"c64", "i16x2", "u8", "f32", "llr8"})
+# c64: complex samples; i16x2: fixed-point I/Q words; u8: bytes; f32: reals; llr8: soft bits; rec: a record or event
+# stream (markers and their fields; a rec port may name its fields, and an edge's two ends then name the same).
+DTYPES = frozenset({"c64", "i16x2", "u8", "f32", "llr8", "rec"})
 
 
 @dataclass(frozen=True)
@@ -22,13 +23,17 @@ class Port:
     dtype: str
     rate_hz: float | None = None
     label: str = ""              # what a visitor reads on the port's tag (its name when empty)
+    fields: tuple = ()           # a rec port's field names (empty: not named)
 
     def __post_init__(self) -> None:
         if self.dtype not in DTYPES:
             raise ValueError(f"port {self.name!r}: dtype {self.dtype!r} not in {sorted(DTYPES)}")
+        if self.fields and self.dtype != "rec":
+            raise ValueError(f"port {self.name!r}: fields name a rec port's record, not a {self.dtype} port's")
 
     def to_json(self) -> dict:
-        return {"name": self.name, "dtype": self.dtype, "rate_hz": self.rate_hz, **({"label": self.label} if self.label else {})}
+        return {"name": self.name, "dtype": self.dtype, "rate_hz": self.rate_hz, **({"label": self.label} if self.label else {}),
+                **({"fields": list(self.fields)} if self.fields else {})}
 
 
 @dataclass

@@ -75,7 +75,7 @@ const GraphEdit = (() => {
 
   function refresh() {
     const bar = $("#ge-bar");
-    if (!K()) { bar.hidden = true; return; }
+    if (!K() || !Graph.editable()) { bar.hidden = true; return; }   // no editor, or a chain it may not edit
     if (!asked && !CE().running()) { asked = true; CE().ensure().then(refresh); }
     bar.hidden = false;
     const rj = JSON.stringify(CE().running());   // a chain applied from the editor panel: the undo list is of another chain
@@ -275,7 +275,7 @@ const GraphEdit = (() => {
   }
 
   function init() {
-    Graph.hooks({ transform: view, post: decorate, pickable: () => !!K(), pick: (what, at) => { open(what, at); } });
+    Graph.hooks({ transform: view, post: decorate, pickable: () => !!K() && Graph.editable(), pick: (what, at) => { open(what, at); } });
     $("#ge-undo").addEventListener("click", undoLast);
     $("#ge-reset").addEventListener("click", reset);
     $("#ge-default").addEventListener("click", toDefault);

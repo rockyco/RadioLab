@@ -51,18 +51,27 @@ def _sliding_sum(v: np.ndarray, window: int) -> np.ndarray:
     return c[window:] - c[:-window]
 
 
-def lstf_autocorr(x: np.ndarray, lag: int = 16, window: int = 48) -> np.ndarray:
-    """Normalised delay-and-correlate metric |sum x[n+k] x*[n+k+lag]| / energy, in [0, 1].
+LSTF_NORMS = ("geometric", "later")
 
+
+def lstf_autocorr(x: np.ndarray, lag: int = 16, window: int = 48, norm: str = "geometric") -> np.ndarray:
+    """Normalised delay-and-correlate metric |C| / energy, C = sum x[n+k] x*[n+k+lag] over the window, in [0, 1].
+
+    ``norm`` names the energy: "geometric" sqrt(E1 E2) of the earlier and the later window (the default), or "later"
+    P = sum |x[n+k+lag]|^2, the later window's alone (the Schmidl-Cox form a detector deciding on |C|/P draws).
     Index n starts the window; a periodic L-STF holds it near 1.
     """
+    if norm not in LSTF_NORMS:
+        raise ValueError(f"norm {norm!r}: expected one of {LSTF_NORMS}")
     x = np.asarray(x, dtype=np.complex128).ravel()
     if x.size < window + lag:
         return np.zeros(0, np.float32)
     prod = x[:-lag] * np.conj(x[lag:])
     c = _sliding_sum(prod, window)
-    e1 = _sliding_sum(np.abs(x[:-lag]) ** 2, window)
     e2 = _sliding_sum(np.abs(x[lag:]) ** 2, window)
+    if norm == "later":
+        return (np.abs(c) / (e2 + _FLOOR)).astype(np.float32)
+    e1 = _sliding_sum(np.abs(x[:-lag]) ** 2, window)
     return (np.abs(c) / np.sqrt(e1 * e2 + _FLOOR)).astype(np.float32)
 
 

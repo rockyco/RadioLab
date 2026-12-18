@@ -15,6 +15,32 @@ const Plots = (() => {
   const unitOf = (t, unit) => (unit ? `${t} ${unit}` : t);
   function num(v, d, unit, why) { const n = finite(v); return Number.isFinite(n) ? unitOf(n.toFixed(d), unit) : absent(why); }
   function sig(v, p, unit, why) { const n = finite(v); return Number.isFinite(n) ? unitOf(String(+n.toPrecision(p)), unit) : absent(why); }
+  // qty: a quantity by its unit (review 2026-12-18): a count whole, its noun plural but for 1; Hz to 0.1 Hz below 1 kHz;
+  // a bare integer as it is; anything else to 4 significant digits
+  const COUNT_NOUNS = { sample: "sample", samples: "sample", symbol: "symbol", symbols: "symbol", packet: "packet",
+    packets: "packet", bit: "bit", bits: "bit", byte: "byte", bytes: "byte" };
+  // ``d``: an absolute resolution (decimals) the caller fixes, so that numbers read side by side agree (``row``)
+  function qty(v, unit, why, d) {
+    const n = finite(v), u = unit || "";
+    if (!Number.isFinite(n)) return absent(why);
+    if (u in COUNT_NOUNS) { const k = Math.round(n); return `${k} ${COUNT_NOUNS[u]}${Math.abs(k) === 1 ? "" : "s"}`; }
+    if (Number.isInteger(d)) return unitOf(String(+n.toFixed(d)), u);
+    if (u === "Hz" && Math.abs(n) < 1000) return unitOf(String(+n.toFixed(1)), u);
+    if (!u && Number.isInteger(n)) return String(n);
+    return unitOf(String(+n.toPrecision(4)), u);
+  }
+  // row: [value, reference, difference] of one row at ONE absolute resolution, chosen from the difference's magnitude
+  // (a count whole; Hz to 0.1 Hz below 1 kHz, else 1 Hz; else 4 significant digits of the difference), the
+  // difference that of the two numbers as shown, so value - reference reads as the difference on the page
+  function row(v, ref, unit) {
+    const a = finite(v), b = finite(ref), u = unit || "", diff = Math.abs(a - b);
+    if (!Number.isFinite(diff)) return [qty(v, u), qty(ref, u), qty(null, u)];
+    const d = u in COUNT_NOUNS ? 0 : u === "Hz" ? (diff < 1000 ? 1 : 0)
+      : diff === 0 ? (Number.isInteger(a) ? 0 : undefined) : Math.max(0, 3 - Math.floor(Math.log10(diff)));
+    if (d === undefined) return [qty(a, u), qty(b, u), qty(0, u)];
+    const at = (x) => +x.toFixed(d);
+    return [qty(a, u, "", d), qty(b, u, "", d), qty(+(at(a) - at(b)).toFixed(d), u, "", d)];
+  }
   // -- end of the number formatter
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const FIG = MATLAB.figure;
@@ -88,21 +114,61 @@ const Plots = (() => {
   const zoomed = (v) => v.x0 > 0 || v.x1 < 1 || v.y0 > 0 || v.y1 < 1;
   const part = (lo, hi, f) => lo + (hi - lo) * f;          // the value at fraction f of [lo, hi]
 
-  // The x labels: an array is fixed text (left to right); an axis {min, max, unit, plus} is labelled at its visible
-  // ends and middle, with as many decimals as the visible span needs ("0" bare, the ends with their unit).
-  function xLabels(axis, view, n = 3) {
-    if (Array.isArray(axis)) return axis;
-    const a = part(axis.min, axis.max, view.x0), b = part(axis.min, axis.max, view.x1), span = Math.abs(b - a);
-    const d = span >= 20 ? 0 : span >= 2 ? 1 : span >= 0.2 ? 2 : 3;
-    return Array.from({ length: n }, (_, i) => {
-      const v = part(a, b, i / (n - 1)), t = Math.abs(v) < 0.5 * 10 ** -d ? "0" : num(v, d);
-      const sign = axis.plus && v > 0 && t !== "0" ? "+" : "";
-      return t === "0" ? "0" : `${sign}${t}${(i === 0 || i === n - 1) && axis.unit ? " " + axis.unit : ""}`;
-    });
+  // The x ticks [{t, f}] (f the fraction of the visible width): an array is fixed text spread end to end; an axis
+  // {min, max, unit, plus} is ticked at a nice step (1, 2 or 5 x 10^k) inside its visible part, at most ``most``
+  // ticks, with the decimals that step needs ("0" bare) and the unit on the last (the second review of 2026-12-18:
+  // ticks such as 0/1847/3694 or 0/92/184 read as noise).
+  function xTicks(axis, view, most = 5) {
+    if (Array.isArray(axis)) return axis.map((t, i) => ({ t, f: axis.length > 1 ? i / (axis.length - 1) : 0 }));
+    const a = part(axis.min, axis.max, view.x0), b = part(axis.min, axis.max, view.x1);
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [];
+    let s = null;
+    for (let k = Math.floor(Math.log10((hi - lo) / most)); s === null && k < 400; k++) {
+      for (const m of [1, 2, 5]) {
+        const st = m * 10 ** k;
+        if (Math.floor(hi / st + 1e-9) - Math.ceil(lo / st - 1e-9) + 1 <= most) { s = st; break; }
+      }
+    }
+    if (s === null) return [];
+    const d = Math.max(0, -Math.floor(Math.log10(s) + 1e-9)), j0 = Math.ceil(lo / s - 1e-9), j1 = Math.floor(hi / s + 1e-9);
+    const out = [];
+    for (let j = j0; j <= j1; j++) {
+      const v = j * s, t = Math.abs(v) < 0.5 * 10 ** -d ? "0" : num(v, d);
+      out.push({ t: `${axis.plus && v > 0 && t !== "0" ? "+" : ""}${t}`, f: (v - a) / (b - a), v });
+    }
+    if (out.length && axis.unit) out[out.length - 1].t += " " + axis.unit;
+    return out;
   }
-  function yTicks(lo, hi) {   // five labels top to bottom over [lo, hi]
-    const d = hi - lo >= 4 ? 0 : hi - lo >= 0.4 ? 2 : 3;     // the full view's 0 or 2 decimals; more when zoomed in
-    return [0, 1, 2, 3, 4].map((i) => num(hi - ((hi - lo) * i) / 4, d));
+  // The x axis's ticks drawn under the plot box: each centred on its place, kept inside the box, and one that would
+  // touch the next is left out (the last, which carries the unit, always kept). canvas.xTicks: the ticks drawn.
+  function xAxis(ctx, xaxis, view, L, pw, h) {
+    const ticks = xTicks(xaxis, view, Math.max(2, Math.min(5, Math.floor(pw / 64))));
+    const fixed = Array.isArray(xaxis), boxes = ticks.map(({ t, f, v }) => {
+      const w = ctx.measureText(t).width, x = fixed ? L + pw * f - w * f : Math.min(Math.max(L, L + pw * f - w / 2), L + pw - w);
+      return { t, x, w, v };
+    });
+    const kept = [];
+    for (let i = boxes.length - 1; i >= 0; i--) if (!kept.length || boxes[i].x + boxes[i].w + 4 <= kept[0].x) kept.unshift(boxes[i]);
+    kept.forEach((k) => ctx.fillText(k.t, k.x, h - 3));
+    ctx.canvas.xTicks = kept.map((k) => ({ t: k.t, x: k.x, v: k.v }));
+  }
+  // The full view's y range widened to four equal steps of a nice size (1, 2, 2.5 or 5 x 10^k) and the decimals that
+  // step needs (review 2026-12-18: ticks such as 0.071 or 1847 read as noise); a degenerate range is left as it is.
+  function niceRange(lo, hi) {
+    if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo, hi, null];
+    for (let k = Math.floor(Math.log10((hi - lo) / 4)); k < 400; k++) {
+      for (const m of [1, 2, 2.5, 5]) {
+        const s = m * 10 ** k, a = Math.floor(lo / s + 1e-9) * s;
+        if (a + 4 * s >= hi - 1e-9 * s) return [a, a + 4 * s, Math.max(0, -k + (m === 2.5 ? 1 : 0))];
+      }
+    }
+    return [lo, hi, null];
+  }
+  function yTicks(lo, hi, d0, unit) {   // five labels top to bottom over [lo, hi], the top one with the axis's unit
+    const d = d0 ?? (hi - lo >= 4 ? 0 : hi - lo >= 0.4 ? 2 : 3);     // a nice step's decimals; more when zoomed in
+    return [0, 1, 2, 3, 4].map((i) => { const v = hi - ((hi - lo) * i) / 4, t = Math.abs(v) < 0.5 * 10 ** -d ? num(0, d) : num(v, d);
+      return i === 0 && unit ? `${t} ${unit}` : t; });
   }
   function clipTo(ctx, x, y, pw, ph) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, pw, ph); ctx.clip(); }
   function badge(ctx, x, y, pw, view) {   // a zoomed plot says by how much; a click on it goes back (zoom.js)
@@ -123,9 +189,15 @@ const Plots = (() => {
   function line(canvas, series, yRange, xaxis, opt = {}) {
     const [ctx, w, h] = fit(canvas);
     const axes = opt.axes !== false, view = opt.view || FULL;
-    const [lo0, hi0] = yRange || range(series.map((s) => s.data));
+    let [lo0, hi0] = yRange || range(series.map((s) => s.data));
+    const marks = opt.marks;   // a threshold line and markers (C3), drawn over the series
+    // the threshold and its label inside the range: the top at least threshold x 1.1 (review 2026-12-18)
+    if (marks && marks.threshold != null && !yRange) [lo0, hi0] = [Math.min(lo0, marks.threshold),
+      Math.max(hi0, marks.threshold + 0.1 * Math.abs(marks.threshold))];
+    let dn = null;
+    if (!yRange) [lo0, hi0, dn] = niceRange(lo0, hi0);
     const lo = part(lo0, hi0, view.y0), hi = part(lo0, hi0, view.y1);
-    const ticks = yTicks(lo, hi);
+    const ticks = yTicks(lo, hi, view.y0 === 0 && view.y1 === 1 ? dn : null, opt.yUnit);
     const L = axes ? opt.leftGutter ?? Math.max(40, 6 + Math.max(...ticks.map((t) => ctx.measureText(t).width))) : 2;
     const B = axes ? 16 : 2, T = opt.bands && axes ? 18 : (axes ? 6 : 2);
     const pw = w - L - (axes ? 6 : 2), ph = h - B - T;
@@ -151,11 +223,7 @@ const Plots = (() => {
         gridLine(ctx, L, y, L + pw, y);
         ctx.fillText(ticks[i], 2, y + 4, L - 6);
       }
-      const labels = xLabels(xaxis, view);
-      labels.forEach((t, i) => {
-        const f = i / (labels.length - 1);
-        ctx.fillText(t, L + pw * f - ctx.measureText(t).width * f, h - 3);
-      });
+      xAxis(ctx, xaxis, view, L, pw, h);
     }
     clipTo(ctx, L, T, pw, ph);
     const first = Math.max(0, Math.floor(i0) - 1), last = Math.ceil(i1) + 1;
@@ -169,11 +237,54 @@ const Plots = (() => {
     for (const s of series) {
       ctx.strokeStyle = s.color; ctx.lineWidth = s.width || (axes ? 1.6 : 1.2); ctx.beginPath();
       const end = Math.min(s.data.length - 1, last);
-      for (let i = first; i <= end; i++) { if (i > first) ctx.lineTo(X(i), Y(s.data[i])); else ctx.moveTo(X(i), Y(s.data[i])); }
+      let pen = false;   // a non-finite sample (NaN: the series is absent there) lifts the pen: a gap, never a 0
+      for (let i = first; i <= end; i++) {
+        if (!Number.isFinite(s.data[i])) { pen = false; continue; }
+        if (!pen) ctx.moveTo(X(i), Y(s.data[i]));
+        else { if (s.step) ctx.lineTo(X(i), Y(s.data[i - 1])); ctx.lineTo(X(i), Y(s.data[i])); }
+        pen = true;
+      }
       ctx.stroke();
     }
+    canvas.marks = marks ? annotate(ctx, marks, X, Y, L, T, pw, ph, axes) : null;
     ctx.restore();
     badge(ctx, L, T, pw, view);
+  }
+
+  // A threshold (a dashed horizontal line labelled with its value) and markers (a vertical line each, in the plot
+  // colour order: the design's first, the referee's second, labelled); returns where each was drawn, in CSS pixels.
+  function annotate(ctx, marks, X, Y, L, T, pw, ph, axes) {
+    const drawn = { threshold: null, markers: [] }, colors = COLORS();
+    ctx.save(); ctx.lineWidth = 1.2; ctx.setLineDash([5, 3]);
+    if (marks.threshold != null) {
+      const y = Y(marks.threshold), label = `threshold ${marks.threshold}`;
+      ctx.strokeStyle = FIG.axis; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+      // its label at the left end, above the line, on a box of the plot's colour: the trace and a decision bit near
+      // the right edge never draw over it (the second review of 2026-12-18)
+      const tx = L + 4, tw = ctx.measureText(label).width;
+      if (axes) {
+        ctx.fillStyle = FIG.axes; ctx.fillRect(tx - 2, y - 13, tw + 4, 12);
+        ctx.fillStyle = FIG.axis; ctx.fillText(label, tx, y - 3);
+      }
+      drawn.threshold = { y, label, x: tx, w: tw, box: axes ? String(FIG.axes) : null };
+    }
+    // a label's line height from the font drawn (a phone's font is larger than 11 px); each label takes the first
+    // line where it overlaps no label already placed, so labels close together are staggered, never drawn over
+    const lh = Number((/(\d+(?:\.\d+)?)px/.exec(ctx.font) || [0, 10])[1]) + 2, placed = [];
+    (marks.markers || []).forEach((k, n) => {
+      // a marker on the frame's edge (the window's first or last sample) is drawn 1 px inside it, where it shows
+      const x0 = X(k.i), x = x0 >= L - 0.5 && x0 < L + 1 ? L + 1 : x0 <= L + pw + 0.5 && x0 > L + pw - 1 ? L + pw - 1 : x0;
+      ctx.strokeStyle = colors[n % colors.length]; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+      const w = ctx.measureText(k.label).width, lx = Math.min(x + 3, L + pw - w);
+      let line = 0;
+      while (placed.some((q) => q.line === line && lx < q.lx + q.w + 4 && q.lx < lx + w + 4)) line++;
+      placed.push({ line, lx, w });
+      const ly = T + lh + lh * line;
+      if (axes) { ctx.fillStyle = ctx.strokeStyle; ctx.fillText(k.label, lx, ly); }
+      drawn.markers.push({ x, label: k.label, lx, ly, w, h: lh });
+    });
+    ctx.restore();
+    return drawn;
   }
 
   function heat(t) {  // MATLAB's default colormap (the one spectrogram draws with), interpolated
@@ -293,11 +404,7 @@ const Plots = (() => {
       gridLine(ctx, L, y, L + pw, y);
       ctx.fillText(ticks[i], 2, y + 4);
     }
-    const labels = xLabels(xaxis, view);
-    labels.forEach((t, i) => {
-      const f = i / (labels.length - 1);
-      ctx.fillText(t, L + pw * f - ctx.measureText(t).width * f, h - 3);
-    });
+    xAxis(ctx, xaxis, view, L, pw, h);
   }
 
   // The constellation as a 2-D histogram: v = {data: grid x grid (row 0 the top), grid, limit}; the axes and the
@@ -406,7 +513,53 @@ const Plots = (() => {
     }
   }
 
+  // Declared rows (C3): name | value | reference | difference | verdict. The verdict is the message's; the page
+  // computes no tolerance: a missing value, reference or tolerance reads "could not run" (its why as the tooltip), a
+  // null tolerance "no tolerance", never a pass.
+  // A row judged against an estimate (its reference_kind) agrees or disagrees with its referee, never passes or fails.
+  // "not judged": a value is there (or its record says why the packet was refused by design) but nothing judges it.
+  const VERDICT_WORDS = { could_not_run: "could not run", no_tolerance: "no tolerance", not_judged: "not judged",
+    pass: "pass", fail: "fail", agrees: "agrees", disagrees: "disagrees" };
+  function verdictOf(r) {
+    if (r.verdict === "not_judged") return "not_judged";        // the message's own: its why says the cause
+    if (r.value == null || r.reference == null || !("tolerance" in r)) return "could_not_run";
+    if (r.tolerance === null) return "no_tolerance";
+    return r.verdict in VERDICT_WORDS ? r.verdict : "could_not_run";
+  }
+  // The verdict cell says its reason in the row: a judged row its tolerance, an unjudged one its why.
+  function verdictText(r, v = verdictOf(r)) {
+    const t = r.tolerance, band = typeof t === "number" ? (t === 0 ? "exact" : "±" + qty(t, r.unit)) : "";
+    if (v === "pass") return band ? `pass (${band})` : "pass";
+    if (v === "fail") return band ? `fail (${t === 0 ? "not exact" : `outside ${band}`})` : "fail";
+    const who = r.referee ? ` with ${r.referee}` : "";
+    if (v === "agrees") return `agrees${who}` + (band ? ` (${band})` : "");
+    if (v === "disagrees") return `disagrees${who}` + (band ? ` (${t === 0 ? "not exact" : `outside ${band}`})` : "");
+    return r.why ? `${VERDICT_WORDS[v]}: ${r.why}` : VERDICT_WORDS[v];
+  }
+  function estimateRows(el, rows) {
+    const t = document.createElement("table"), cell = (tr, tag, text) => {
+      const c = document.createElement(tag); c.textContent = text; tr.append(c); return c;
+    };
+    const head = document.createElement("tr");
+    ["name", "value", "reference", "difference", "verdict"].forEach((k) => cell(head, "th", k));
+    t.append(head);
+    for (const r of rows) {
+      const tr = document.createElement("tr"), u = r.unit || "", v = verdictOf(r);
+      const said = r.labels || {}, [val, ref, diff] = row(r.value, r.reference, u);   // a declared label beside its code
+      cell(tr, "td", r.name);
+      [[val, said.value], [ref, said.reference], [diff]].forEach(([x, l]) => cell(tr, "td", l ? `${x} (${l})` : x));
+      const c = cell(tr, "td", verdictText(r, v));
+      c.dataset.verdict = v;
+      const tol = typeof r.tolerance === "number" ? `tolerance ${r.tolerance === 0 ? "0 (exact)" : "±" + qty(r.tolerance, u)}` : "";
+      c.title = r.why || tol;
+      t.append(tr);
+    }
+    el.classList.add("rows");
+    el.replaceChildren(t);
+  }
+
   function estimates(el, e) {
+    if (e && Array.isArray(e.rows)) return estimateRows(el, e.rows);
     const why = e && e.stage_failed ? `failed at ${e.stage_failed}` : "";   // nothing measured: say where it stopped
     const fmt = (v, d, u) => num(v, d, u, why);
     const items = e ? [["format", e.format || "-"], ["CFO", fmt(e.cfo_hz == null ? null : e.cfo_hz / 1e3, 2, "kHz")],
@@ -420,7 +573,7 @@ const Plots = (() => {
     }));
   }
 
-  return { num, sig, fit: keep(fit), line: keep(line), waterfall: keep(waterfall), persistence: keep(persistence),
+  return { num, sig, qty, row, verdictOf, verdictText, fit: keep(fit), line: keep(line), waterfall: keep(waterfall), persistence: keep(persistence),
     constellation: keep(constellation), density: keep(density), grid: keep(grid), segments: keep(segments),
     raster: keep(raster), hex, estimates, keep, COLORS, PARULA };
 })();

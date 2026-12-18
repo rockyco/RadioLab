@@ -81,6 +81,9 @@ OPEN_STAGES = {"detect": ["packet_detect", "fine_timing"], "cfo": ["coarse_cfo",
 # the open receiver checks the SIG fields' CRC-8 in its fcs stage; the PSDU's CRC-32 is the compare block's
 OPEN_EXTRA = {"fcs": [W.fcs_ok]}
 OPEN_NOTE = "the open textbook receiver (models/wifi/rx_open.py, Apache-2.0), one function a stage"
+# no receiver runs (RADIOLAB_RX=none, or private without it) and this tree carries no curated copy (the open edition)
+NO_CODE_NOTE = (f"no receiver runs here, so no code of this stage runs in this tree; the open textbook receiver's "
+                f"(models/wifi/rx_open.py) is listed under {private.RX_ENV}=open. " + wifi_stages.NOTE)
 for _stage in OPEN_STAGES:      # the open receiver's stages exist whether or not the curated code is here
     STAGES.setdefault(_stage, [])
 
@@ -153,16 +156,23 @@ def stage_listing(stage: str, block: str = "rx") -> dict | None:
         return None
     own = _open_parts(stage)
     if stage in DESCRIBED_ONLY and own is None:     # AlgoSilicon's receiver: the description only
-        from .wifi_inside import STAGES as GRAPH
-        what = next(n["function"] for n in GRAPH["nodes"] if n["id"] == stage)
-        return {"title": f"{stage}: what it does", "parts": [], "description": what, "note": DESCRIBED_NOTE}
+        return _described(stage, DESCRIBED_NOTE)
     out = {"title": f"{stage}: the receiver model's functions",
            "parts": own if own is not None else [_curated(f) for f in STAGES[stage]]}
     if out["parts"]:
         out["note"] = OPEN_NOTE if own is not None else CURATED_NOTE
     if stage in NOTES:
         out["note"] = NOTES[stage]
+    elif not out["parts"]:      # no code of this stage runs here (no receiver, no curated copy): say why, never empty
+        return _described(stage, NO_CODE_NOTE)
     return out
+
+
+def _described(stage: str, note: str) -> dict:
+    """A stage's card when its code is not shown: what the stage does (wifi_inside's graph) and why."""
+    from .wifi_inside import STAGES as GRAPH
+    what = next(n["function"] for n in GRAPH["nodes"] if n["id"] == stage)
+    return {"title": f"{stage}: what it does", "parts": [], "description": what, "note": note}
 
 
 def every_listing(live) -> list[dict]:

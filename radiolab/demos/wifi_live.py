@@ -75,10 +75,12 @@ def chain_faults(chain) -> list[str]:
 
 class Live(flow.Live):
     """The Wi-Fi profile over the flow core (radiolab.flow.live): its blocks, knobs, runs and views."""
-    SERIES = "0.2"
+    SERIES = "0.3"
     DEMO = "wifi"                                          # its entry in catalogue.DEMOS
+    RELEASE_NOTES = "radiolab"                             # radiolab/releases.json, the release panel's (/api/release)
     DEFAULTS, TITLES, VIEWS = K.DEFAULTS, TITLES, VIEWS
     edition = "open" if wifi_stages.OPEN else None         # the open textbook receiver's runs pin their own digests
+    SOURCE = True                                          # wifi_inside answers /api/source (the page's </>)
     INSIDES = ("rx", "mac", "mac_rx")                      # the blocks that open into their stages (wifi_inside)
     OPTIONAL = ("mac", "channel", "mac_rx")              # a chain may leave these out (the class docstring)
     REQUIRED_EXTRA = {"compare": "TAPS: the run's per-packet rows (the packets view, the run digest) are "

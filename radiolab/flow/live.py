@@ -16,6 +16,8 @@ Hooks a profile defines:
     BACKEND_BLOCK                  the block whose backend the page switches (math | rtl | board)
     CAPTURE_BLOCK                  the block a board's capture (spectrum, waterfall) is drawn on
     LOOP_PARAM                     (block, param) the math loop moves by itself each run (not a setting)
+    SOURCE, CHAIN_EDIT, LOOP_PINS  the profile serves /api/source (the page's </>); the page may edit the running chain;
+                                   a visitor's set of the loop knob pins the stream on it, paused (Play goes on from it)
     _compute(values, session, name) -> (graph, session)   a run recorded and processed at ``values``
     knobs(backend) -> {block: [knob, ...]}                the knob spec the page renders and control validates
     _apply(block, param, value) -> [blocks re-run]        a validated knob change applied to the session
@@ -42,6 +44,13 @@ The glance contract (``glance_faults``): a block's glance is its first view, dra
 the running chain lists at least one view in every run, whatever the backend or the source. A note (``noted``,
 ``block_note``, a kind's note) is the glance's caption: its first sentence under the glance, the whole as its
 tooltip, never in its place. ``session_header`` refuses a profile that breaks it (``GlanceMissing``, naming the block).
+One block is exempt: a coarse stage (``coarse: true``), which a public tier draws with its title and edges alone.
+
+The tier (``public``, set by a public server as it sets ``label_ids``): ``coarse(backend)`` names the blocks a public
+tier draws as coarse stages (title, ports and edges; no view, no knob, no note) and ``sendable(view, header)`` says
+whether a view message may go out on it; ``_messages`` drops every message ``sendable`` refuses and every message of a
+coarse stage. A hand-written profile has no coarse stage and sends every message (its own public curation holds). A
+declared profile (``DECLARED``, radiolab.flow.declared) decides both from its points' ``public``.
 """
 from __future__ import annotations
 
@@ -109,6 +118,8 @@ def glance_faults(blocks: list[dict]) -> list[str]:
     out = []
     for b in blocks:
         name = f"block {b['name']!r} ({b.get('title') or b['name']})"
+        if b.get("coarse") and not b.get("views"):
+            continue                 # a coarse stage of a public tier: its title and its edges, no glance data
         if not b.get("views"):
             out.append(f"{name} lists no view: its first view is its glance, and a note is the glance's caption, "
                        "never its place")
@@ -127,6 +138,9 @@ class Live:
     BACKEND_BLOCK = "rx"
     CAPTURE_BLOCK = "channel"
     LOOP_PARAM = ("channel", "seed")
+    SOURCE = False                                  # the session header's "source": /api/source is served here
+    CHAIN_EDIT = True                               # the session header's "chain_edit": the page may edit the chain
+    LOOP_PINS = False                               # a set of LOOP_PARAM answers "hold": the stream pauses on it
     board_live = None                               # class default: a Live built for its knob logic alone has it
     REGISTRY = None
     REQUIRED_EXTRA: dict = {}
@@ -134,6 +148,8 @@ class Live:
     FIXED_FRONT = ("rtl", "board")
     PRESETS: tuple | None = None
     PRESET_KEEPS: tuple = ()
+    DECLARED = False                                # a declared profile reads a chain carrying 'kinds'; no other does
+    public = False                                  # True on a public tier (the module docstring: coarse, sendable)
     chain = default_chain = None
     preset = None                                   # the preset the running chain came from (None: a chain of the user's)
     recipe = "model"                                # the input recipe of the last run computed (a profile may set another,
@@ -199,6 +215,9 @@ class Live:
         return {b: self.NEEDS.get(why, "the demo is built on it") for b, why in self.required().items()}
 
     def chain_faults(self, chain) -> list[str]:
+        if isinstance(chain, dict) and "kinds" in chain and not self.DECLARED:
+            return [f"a declared chain (it carries 'kinds'): the profile {type(self).__name__} is hand-written and "
+                    "reads its own kinds only; open it with the declared profile (radiolab.flow.declared)"]
         found = CH.faults(chain, self.REGISTRY, self.required())
         if found:
             return found
@@ -221,7 +240,8 @@ class Live:
 
     def setting(self, spec: dict, block: str, param: str, value) -> str:
         """A knob set, in words: "<block title>: <knob label> set to <value>"."""
-        return f"{self._title(block)}: {W.knob_label(spec.get(block, []), param)} set to {W.value(value)}"
+        ks = spec.get(block, [])
+        return f"{self._title(block)}: {W.knob_label(ks, param)} set to {W.knob_value(ks, param, value)}"
 
     def use_chain(self, chain: dict) -> None:
         """Before the first run: ``chain`` checked (ChainError names its faults); its params on the profile's knobs."""
@@ -437,16 +457,34 @@ class Live:
         live board session; a profile adds its own recorded backends (a recorded gallery)."""
         return backend == "board" and bool(self.board) and self.board_live is None
 
+    # The release notes that apply to this profile, named in the session header's 'release' (the page shows its
+    # release panel only for a name; None: none apply, no panel and no link to one). A profile names its own.
+    RELEASE_NOTES: str | None = None
+
     def header_extra(self, hdr: dict, backend: str) -> None:
         """Add the backend's own label or rates to the session header."""
+
+    def coarse(self, backend: str) -> set:
+        """The blocks this tier draws as coarse stages (the module docstring); none for a hand-written profile."""
+        return set()
+
+    def sendable(self, view: str, header: dict) -> bool:
+        """Whether a view message may go out on this tier; every one for a hand-written profile."""
+        return True
 
     def session_header(self, backend: str) -> dict:
         knobs, run = self.knobs(backend), self.session.run
         gj = self.graph.to_json()
         noted, note = self.noted(backend)
         timed = self.timed(run, backend)
+        coarse = self.coarse(backend)
         blocks = []
         for b in gj["blocks"]:
+            if b["name"] in coarse:
+                blocks.append({"name": b["name"], "title": self._title(b["name"]), "inputs": b["inputs"],
+                               "outputs": b["outputs"], "backends": b["backends"], "views": [], "mini": None,
+                               "knobs": [], "coarse": True})
+                continue
             views = list(self.block_views(b["name"], backend))
             said = (note if b["name"] in noted else
                     self.block_note(b["name"], backend) or self._kind_note(b["name"]))
@@ -467,7 +505,9 @@ class Live:
                                                 for n in self.backends()},
                "throughput": {**{k: run[k] for k in ("packets", "wall_s")}, "packets_per_s": timed},
                "packet_s": PACKET_S,   # the stream's packet interval at Speed 1x (the page's caption and roll)
-               "stream": "replay" if self.recorded(backend) else "live"}   # the status word: each backend's basis
+               "stream": "replay" if self.recorded(backend) else "live",   # the status word: each backend's basis
+               "source": self.SOURCE, "chain_edit": self.CHAIN_EDIT and self.REGISTRY is not None,
+               "release": self.RELEASE_NOTES}
         tally = self.run_tally()
         if tally:
             hdr["tally"] = tally
@@ -627,7 +667,8 @@ class Live:
         backend changes; the loop parameter, which the loop moves on by itself, is not a setting. Viewers of one Live
         share them."""
         values = copy.deepcopy(self.values)
-        values[self.LOOP_PARAM[0]].pop(self.LOOP_PARAM[1], None)
+        if self.LOOP_PARAM:
+            values[self.LOOP_PARAM[0]].pop(self.LOOP_PARAM[1], None)
         key = (backend, json.dumps(values, sort_keys=True))
         if key != self._views_key:
             self._views_key, self._views_state = key, {}
@@ -641,7 +682,10 @@ class Live:
         yield "session", {**header, "views_epoch": self.views_epoch}, None
         if refused is not None:             # a switch the profile refused at these settings: its stated reason
             yield protocol.STATUS, {"state": "refused", "message": refused}, None
-        yield from self.emit(session, views, state)
+        coarse = self.coarse(session.backends[self.BACKEND_BLOCK])
+        for m in self.emit(session, views, state):
+            if (m[1] or {}).get("block") not in coarse and self.sendable(m[0], m[1] or {}):
+                yield m
 
     def _board_messages(self, source=None):
         views = dict(self.values["views"])
@@ -693,7 +737,7 @@ class Live:
                 h = {**h, "graph": mine["graph"], "knobs": mine["knobs"], "backend": "board", "board": board,
                      "stream": "replay" if board.get("mode") == "recorded" or self.recorded("board") else "live",
                      "backends": {**mine["backends"], **h.get("backends", {})}, "views_epoch": self.views_epoch,
-                     **{k: mine[k] for k in ("refused_backends",) if k in mine}}
+                     **{k: mine[k] for k in ("refused_backends", "release") if k in mine}}
                 h.pop("v", None)
                 data = protocol.encode("session", _plain({k: v for k, v in h.items() if k != "view"}, self.label_ids))
             yield data
@@ -750,4 +794,5 @@ class Live:
             msg = f"{self.setting(spec, block, param, value)}: " + (f"re-ran {self.titles(ran)}" if ran else "views only")
             cached = [b.name for b in self.graph.order() if b.name not in ran]
             msg += (f"; cached {self.titles(cached)}" if ran and cached else "") + f" ({time.perf_counter() - t0:.2f} s)"
-            return {"state": "ready", "message": "; ".join([msg] + notes), "restart": True}
+            pin = self.LOOP_PINS and (block, param) == self.LOOP_PARAM   # the stream holds on the packet set
+            return {"state": "ready", "message": "; ".join([msg] + notes), "restart": True, **({"hold": True} if pin else {})}

@@ -5,10 +5,13 @@
 // Also the header controls (play/pause, speed, backend) and the first connection. Loaded after app.js.
 "use strict";
 
-const SERIES = { out: 0, in: 1, out_max: 2, out_min: 3, metric: 0, lstf_autocorr: 0, lltf_xcorr: 1 };
+const SERIES = { out: 0, in: 1, out_max: 2, out_min: 3, metric: 0, lstf_autocorr: 0, lltf_xcorr: 1,
+  lstf_metric: 0, flag: 2, trace: 0, trace_ref: 1 };
 const SERIES_NAMES = { in: "channel input", out: "output", out_max: "max hold", out_min: "min hold",
   lstf_autocorr: "L-STF autocorrelation",
-  lltf_xcorr: "L-LTF cross-correlation", metric: "metric" };
+  lltf_xcorr: "L-LTF cross-correlation", metric: "metric",
+  lstf_metric: "delay-and-correlate metric", flag: "hardware decision bit", trace: "trace", trace_ref: "reference trace" };
+const STEPPED = ["flag"];   // a 0/1 decision bit: drawn as a step, never a ramp between samples
 let framePending = false;
 
 function sampleRate(block) {  // the block's c64 port rate (a TX/channel stream), 20 MS/s when none is given
@@ -34,8 +37,10 @@ function glance(block) {
   c.dataset.view = view || "";
   let n = c.parentElement.querySelector(".mini-why");
   if (why && !n) { n = document.createElement("p"); n.className = "mini-why"; c.after(n); }
+  const absent = !!(why && (blk(block).absent || {})[view]), note = c.parentElement.querySelector(".node-note");
   c.hidden = !!why;
-  if (n) { n.hidden = !why; n.textContent = why ? `No ${view} on this backend: ${why}.` : ""; }
+  if (n) { n.hidden = !why; n.textContent = !why ? "" : absent ? sayAbsent(why) : `No ${view} on this backend: ${why}.`; }
+  if (note) note.style.display = absent ? "none" : "";   // a stated absence alone: the kind's note says what is not there
 }
 
 // A grid of per-packet cells none of which has a verdict (every one ``unavailable``: the backend withheld what decides
@@ -55,14 +60,15 @@ function seriesColor(k, i) {
 
 function seriesList(obj) {
   return Object.entries(obj || {}).map(([k, data], i) => ({ name: k, data, color: seriesColor(k, i),
-    width: HOLDS.includes(k) ? 1 : undefined }));
+    width: HOLDS.includes(k) ? 1 : undefined, step: STEPPED.includes(k) || undefined }));
 }
 
 // A caption's legend: a swatch per series in its line's colour, then its name (painted through the CSSOM: the CSP
 // has no inline style).
-function legend(c, keys, before = "") {
+const htmlText = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function legend(c, keys, before = "", names = {}) {   // names: a series' declared word, before the page's own
   c.innerHTML = before + keys.map((k, i) => `<span class="nowrap"><i class="key" data-c="${seriesColor(k, i)}"></i>` +
-    `${SERIES_NAMES[k] || k}</span>`).join(" ");
+    `${htmlText(names[k] || SERIES_NAMES[k] || k)}</span>`).join(" ");
   for (const i of c.querySelectorAll("i.key[data-c]")) i.style.background = i.dataset.c;
 }
 
@@ -80,7 +86,7 @@ function averageNote() {   // how the trace is averaged, in MATLAB's terms
   return n > 1 ? `running average of ${n} packets` : "one packet, not averaged";
 }
 
-function freqLabels(block) {   // the frequency axis, labelled from its visible part (plots.js xLabels)
+function freqLabels(block) {   // the frequency axis, labelled from its visible part (plots.js xTicks)
   const half = sampleRate(block) / 2e6;
   return { min: -half, max: half, unit: "MHz", plus: true };
 }
@@ -92,12 +98,15 @@ const plot = Plots.keep(function plot(canvas, block, view, mini) {   // kept: dr
   const opt = { axes: !mini, view: zv, large: !mini && !!canvas.closest(".zoom-view") };
   if (view === "spectrum") {
     const s = seriesList(spectrumSeries(v));
-    if (s.length) Plots.line(canvas, s, null, freqLabels(block), opt);
+    if (s.length) Plots.line(canvas, s, null, freqLabels(block), { ...opt, yUnit: "dB" });
     else Plots.fit(canvas);
   } else if (view === "correlation") {
-    const s = seriesList(v);
-    const n = s.length ? s[0].data.length : 0;
-    if (s.length) Plots.line(canvas, s, null, { min: 0, max: n - 1, unit: "samples" }, { ...opt, span: Math.max(1, n - 1) });
+    const s = seriesList(v), m = v && v.marks;
+    const n = s.length ? s[0].data.length : 0, a = m && m.window ? m.window[0] : 0;
+    // the header's annotations (C3): a threshold line, the decision marker(s), at sample indices on the drawn axis
+    const marks = m && { threshold: m.threshold, markers: m.markers.map((k) => ({ ...k, i: k.at - a })) };
+    if (s.length) Plots.line(canvas, s, null, { min: a, max: a + n - 1, unit: "samples" },
+      { ...opt, span: Math.max(1, n - 1), ...(marks ? { marks } : {}), ...(m && m.y_unit ? { yUnit: m.y_unit } : {}) });
     else Plots.fit(canvas);
   } else if (view === "waterfall") {
     Plots.waterfall(canvas, v || [], Math.min((v || []).length || 1, knob("depth") || 96), true, zv);   // rolls up
@@ -126,7 +135,8 @@ const plot = Plots.keep(function plot(canvas, block, view, mini) {   // kept: dr
     if (panelEl) { panelEl.dataset.samples = e.n; panelEl.dataset.fine = shown.fine.join(","); }
     Plots.line(canvas, [{ data: e.lo, color }, { data: e.hi, color }], null,
       { min: 0, max: e.n / sampleRate(block) * 1e6, unit: "µs" },
-      { ...opt, bands: shown.fields, step: 1, span: Math.max(1, e.n - 1), fill: true });
+      { ...opt, bands: shown.fields, step: 1, span: Math.max(1, e.n - 1), fill: true, yUnit: "|x|",
+        ...((v.markers || []).length ? { marks: { markers: v.markers.map((k) => ({ ...k, i: k.at })) } } : {}) });
     const drawnBin = finest(e);
     canvas.drawn = { x0: a, x1: z, bin: drawnBin, lo: Array.from(e.lo.slice(a, z)), hi: Array.from(e.hi.slice(a, z)), fields: shown.fields };
   } else if (view === "packets") {
@@ -139,6 +149,8 @@ const plot = Plots.keep(function plot(canvas, block, view, mini) {   // kept: dr
     Plots.raster(canvas, v);
   } else if (view === "bytes") {
     miniBytes(canvas, v);
+  } else if (view === "estimates" && mini) {
+    miniEstimates(canvas, v);
   } else if (view === "media") {
     Media.draw(canvas, v, () => plot(canvas, block, view, mini));
   } else {
@@ -216,6 +228,32 @@ function miniBytes(canvas, v) {  // a byte strip: one column per byte, shade by 
   }));
 }
 
+// An estimates glance (the node's mini): a stripe per row, coloured by its verdict as the table words it (pass,
+// fail, and the rest muted: not judged, could not run, no tolerance); a key/value form (no rows) draws one muted stripe per item.
+function miniEstimates(canvas, v) {
+  const [ctx, w, h] = Plots.fit(canvas);
+  if (!v) return;
+  const css = (k) => getComputedStyle(document.documentElement).getPropertyValue(k);
+  const rows = Array.isArray(v.rows) ? v.rows : Object.keys(v).map(() => ({}));
+  const colour = { pass: css("--equal"), fail: css("--missed"), disagrees: css("--differs") };   // agrees: muted, no pass
+  const n = Math.max(rows.length, 1), rh = h / n;
+  const px = Math.min(11, Math.floor(rh - 3));       // a stripe's label (row name, verdict word) when it fits
+  ctx.font = `${px}px sans-serif`; ctx.textBaseline = "middle";
+  let labelled = 0;
+  rows.forEach((r, i) => {
+    const verdict = Array.isArray(v.rows) ? Plots.verdictOf(r) : "";
+    ctx.fillStyle = colour[verdict] || css("--muted");
+    ctx.fillRect(2, i * rh + 1, w - 4, Math.max(1, rh - 2));
+    const text = r.name ? `${r.name} · ${Plots.verdictText({ ...r, why: "" }, verdict).replace(/ \(.*\)$/, "")}` : "";
+    if (px >= 8 && text && ctx.measureText(text).width <= w - 10) {   // never a glance text under 8 px: none
+      ctx.fillStyle = css("--bg") || "#fff";
+      ctx.fillText(text, 6, i * rh + rh / 2);
+      labelled++;
+    }
+  });
+  canvas.dataset.labels = String(labelled);
+}
+
 // The raster's caption (review 3, item 2): a message that draws the first n_bytes of a longer packet says so ("of":
 // the packet's whole length, a board run's tx bytes), never that the packet carries only what is drawn.
 function rasterCaption(v) {
@@ -235,6 +273,27 @@ function tileCount(v, tally) {
   return of == null ? `${n} packets so far: ${kinds}` : n < of ? `${of} packets in the run, ${n} played this pass: ${kinds}`
     : `${of} packets: ${kinds}`;
 }
+// A correlation's annotations in words (C3): the threshold, the plateau's run length and where each marker sits.
+const NORM_WORDS = { later: "Normalised by the later window's energy, so it can exceed 1 where the power rises" };
+function marksNote(m) {
+  if (!m) return "";
+  const parts = [m.threshold != null ? `threshold ${m.threshold}` : "",
+    m.plateau != null ? `needs ${Plots.qty(m.plateau, "samples")} in a row above the threshold` : "",
+    ...m.markers.map((k) => k.said || `${k.label} at sample ${k.at}`), m.note || ""].filter(Boolean);   // said: the header's words
+  // the declared normalisation in words (the header's norm, from the view's params)
+  const norm = NORM_WORDS[m.norm] ? NORM_WORDS[m.norm] + ". " : "";
+  return (parts.length ? parts.join("; ") + ". " : "") + norm;
+}
+
+// The run's flag rate under the tiles (C3), as the message states it: the page counts nothing of its own.
+function rateLine(p, c, r) {
+  let n = p.querySelector(".caption.rate");
+  if (!r) { if (n) n.remove(); return; }
+  if (!n) { n = document.createElement("p"); n.className = "caption rate"; c.after(n); }
+  const pct = (x) => Plots.num(100 * x, 2, "%");
+  n.textContent = `flagged ${r.flagged} of ${r.of} (${r.of ? pct(r.flagged / r.of) : "-"}), expected ${pct(r.expected)}`;
+}
+
 function caption(p, block, view) {
   const c = p.querySelector(".caption");
   if (!c) return;
@@ -244,10 +303,12 @@ function caption(p, block, view) {
     const held = keys.some((k) => HOLDS.includes(k)) ? "; holds since the settings last changed" : "";
     legend(c, keys.length > 1 ? keys : [], `Welch power per bin, dB; centre is DC; ${averageNote()}${held}. `);
   } else if (view === "correlation" && v && Object.keys(v).length) {
-    legend(c, Object.keys(v));
+    legend(c, Object.keys(v), marksNote(v.marks), v.names);
   } else if (view === "envelope" && v) {
-    c.textContent = `${v.label ? v.label + ": " : ""}fields at the standard's durations (` +
-      v.fields.map((f) => `${f.name} ${Plots.num((f.end - f.start) / sampleRate(block) * 1e6, 1, "µs")}`).join(", ") + ")" +
+    const at = (v.fields || []).length ? "fields at the standard's durations (" +   // none declared: no clause
+      v.fields.map((f) => `${f.name} ${Plots.num((f.end - f.start) / sampleRate(block) * 1e6, 1, "µs")}`).join(", ") + ")" : "";
+    if (v.point) p.dataset.point = v.point;   // the tapped point's id: a data attribute, never visible text
+    c.textContent = [v.label, at].filter(Boolean).join(": ") + (v.note ? `; ${v.note}` : "") +
       (p.classList.contains("zoom-view") && Fine.note(block) ? `; ${Fine.note(block)}.` : "");
   } else if (view === "segments" && v) {
     c.textContent = `Packet ${v.packet}: ` + v.rows.map((r) => `${r.label}: ` + r.spans.map((s) => `${s.name} ${s.size}${s.mark ? " (this packet)" : ""}`).join(" | ")
@@ -258,6 +319,9 @@ function caption(p, block, view) {
     const list = [...v.values()];
     c.textContent = `${tileCount(v, S.header && S.header.tally)}; the newest ${list.length} drawn, oldest first. ` +
       `Latest: ${list[list.length - 1].label}.`;
+    rateLine(p, c, v.rate);
+  } else if (view === "estimates" && blk(block).notes) {   // a profile's own wording, by its latest message, else none
+    c.textContent = blk(block).notes.estimates || (PANELS.estimates || [])[1] || "";
   } else if (view === "bytes" && v) {
     const where = v.first_diff == null ? "" : `; first differing byte ${v.first_diff}`;
     c.textContent = v.rows.length > 1

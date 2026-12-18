@@ -179,8 +179,11 @@ class _Pacer:
                 if self.public:      # its reason stays in the log
                     traceback.print_exc(file=sys.stderr)
                 res = {"state": "refused", "message": GENERIC if self.public else f"{type(e).__name__}: {e}"}
+            hold = res.get("state", "ready") == "ready" and bool(res.get("hold"))
+            if hold:            # the profile pinned its loop on the value set: the stream pauses there, Play goes on
+                self.paused, self.paused_at = True, self.paused_at or time.monotonic()
             self._status({"state": res.get("state", "ready"), "message": res.get("message", ""),
-                          "block": cmd.get("block"), "param": cmd.get("param")})
+                          "block": cmd.get("block"), "param": cmd.get("param"), **({"hold": True} if hold else {})})
             self.restart = self.restart or bool(res.get("restart"))
         elif cmd.get("cmd") == "rate":
             self.rate = _clamp_rate(cmd.get("value"), self.rate, self.top)
@@ -293,8 +296,10 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
 
 def _handler(factory: Factory, rate: float, web: Path, control: Control | None = None, api: Api | None = None,
              loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
-             demos=None, origins=(), trust_proxy: bool = False, top: float = RATE_MAX, public: bool = False):
-    pages = [release.Page(updates, public=public), *([demos] if demos is not None else [])]
+             demos=None, origins=(), trust_proxy: bool = False, top: float = RATE_MAX, public: bool = False,
+             notes: bool = True):
+    # ``notes`` False: no release notes apply to the profile served, so /api/release is not answered (no button)
+    pages = [*([release.Page(updates, public=public)] if notes else []), *([demos] if demos is not None else [])]
     allowed = {_netloc(o) for o in origins}
     stores = slices.Stores()             # each session's kept samples (one, under None, on a private server)
 
@@ -504,17 +509,18 @@ def make_server(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rat
                 web: Path = WEB, control: Control | None = None, api: Api | None = None,
                 loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None,
                 visitors=None, updates: str | None = None, demos=None, origins=(), trust_proxy: bool = False,
-                top: float | None = None, public: bool | None = None) -> ThreadingHTTPServer:
+                top: float | None = None, public: bool | None = None, notes: bool = True) -> ThreadingHTTPServer:
     """A server bound but not yet serving (``port=0`` picks a free port); ``loop`` replays the run continuously,
     through ``next_run(backend)`` when given (the next run's messages), else ``factory(backend)``; ``updates`` is where
     the release panel may look for newer releases (radiolab.release), None: nowhere; ``demos`` the Demo menu's
     catalogue.Page, None: no menu; ``origins`` the other origins ``/ws`` admits, ``trust_proxy`` reads a client's
     address from ``PROXY_CLIENT``, ``top`` the top rate (default ``PUBLIC_RATE_MAX`` with ``visitors``); ``public``
-the public tier (default: a server with ``visitors``): its release panel shows plain words only (release.Page)."""
+the public tier (default: a server with ``visitors``): its release panel shows plain words only (release.Page);
+``notes`` False: the profile has no release notes, and the server answers no /api/release (no release panel)."""
     top = top or (PUBLIC_RATE_MAX if visitors is not None else RATE_MAX)
     public = visitors is not None if public is None else public
     handler = _handler(factory, rate, Path(web), control, api, loop, next_run, visitors, updates, demos, origins,
-                       trust_proxy, top, public)
+                       trust_proxy, top, public, notes)
     if visitors is not None:   # every visitor's streams, plus room for the page's files and /api calls
         srv = _Bounded((host, port), handler, visitors.max_visitors * visitors.max_streams + 24)
     else:
@@ -526,10 +532,11 @@ the public tier (default: a server with ``visitors``): its release panel shows p
 def serve(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rate: float = 1.0,
           control: Control | None = None, api: Api | None = None, loop: bool = False,
           next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
-          demos=None, origins=(), trust_proxy: bool = False) -> None:
+          demos=None, origins=(), trust_proxy: bool = False, notes: bool = True) -> None:
     """Serve until interrupted."""
     srv = make_server(factory, host, port, rate, control=control, api=api, loop=loop, next_run=next_run,
-                      visitors=visitors, updates=updates, demos=demos, origins=origins, trust_proxy=trust_proxy)
+                      visitors=visitors, updates=updates, demos=demos, origins=origins, trust_proxy=trust_proxy,
+                      notes=notes)
     print(f"radiolab views: http://{host}:{srv.server_address[1]}/", flush=True)
     try:
         srv.serve_forever()

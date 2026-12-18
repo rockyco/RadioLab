@@ -17,6 +17,7 @@ Not a pytest file: it needs a server, and runs on its own by default (--own: a p
 cache thrown away after), since every knob it sets would stay on a shared server for every viewer. A URL on a shared
 service's port (8093, 8095) is refused unless --shared is given. A live rtl run spends gateway jobs (invitations cap at
 20): give such an instance its own --rtl-origin, never the shared demo.
+Exits 1 when any check fails (or none ran), 0 only when every check passes: its exit status is the gate's verdict.
 usage: python tests/ui_audit.py [--prove-stale-header] (--own demo|public | URL [--shared]) BACKEND [BACKEND ...]"""
 import json, subprocess, sys, time, urllib.request, tempfile, hashlib
 from pathlib import Path
@@ -643,3 +644,4 @@ finally:
 print(f"\n{len(oks)} pass, {len(fails)} fail")
 for f in fails:
     print("  FAIL", f)
+sys.exit(1 if fails or not oks else 0)   # a gate: a failing check (or none run) is a non-zero exit

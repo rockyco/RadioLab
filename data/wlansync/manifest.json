@@ -1,0 +1,55 @@
+{
+ "board": null,
+ "hidden_blocks": [
+  "capture",
+  "compare",
+  "metric"
+ ],
+ "lab_commit": "21ca858e9d0e085a60be34ee2ea4e3ef107b5080",
+ "label": "model replay (recorded)",
+ "public_points": [
+  "out",
+  "p1",
+  "p2",
+  "p4",
+  "p5"
+ ],
+ "snapshot_chain_sha256": "1c4026fc439a934d56e19d90f3d8e9e68525e1d44c118c8da43557813f4885e2",
+ "streams": {
+  "ack24_train_880": {
+   "file": "ack24_train_880.json.gz",
+   "findings": 0,
+   "messages": 40,
+   "packets": 8,
+   "sha256": "3e6bac1b40093ed9b54ba1c3dbb30439c3488ecaf1bfd23f9332d0b47dac112f"
+  },
+  "data_sifs_ack24_sifs_data": {
+   "file": "data_sifs_ack24_sifs_data.json.gz",
+   "findings": 0,
+   "messages": 15,
+   "packets": 3,
+   "sha256": "c20b79633c3cb0d8bd9124fdb1f711601c51a8b68f5320eea94517b18f07261d"
+  },
+  "data_sifs_ack6_sifs_data": {
+   "file": "data_sifs_ack6_sifs_data.json.gz",
+   "findings": 0,
+   "messages": 15,
+   "packets": 3,
+   "sha256": "8cf82bd7db396200e54036459683ebfeeca86340d914ecfbd7c30df16b3a4aa0"
+  },
+  "formats": {
+   "file": "formats.json.gz",
+   "findings": 0,
+   "messages": 45,
+   "packets": 9,
+   "sha256": "f64b7dd39579d10c9add59acc2b1fa4089a0465dd4094c91c100552ae3427435"
+  },
+  "standard": {
+   "file": "standard.json.gz",
+   "findings": 0,
+   "messages": 35,
+   "packets": 7,
+   "sha256": "4024d306167f90c9ed986ca9b69a4834dcc26a0a42c55e31970452140a9b9a43"
+  }
+ }
+}

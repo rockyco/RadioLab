@@ -284,7 +284,7 @@ const ChainEdit = (() => {
         const raw = ctl.value, v = kn.allowed ? kn.allowed[+raw] : raw === "" ? NaN : Number(raw), bad = outOfRange(kn, v);
         if (bad) { ctl.value = kn.allowed ? String(kn.allowed.findIndex((a) => a === cur)) : cur; return msg(`${Words.block(b.name)}: ${knobWords(b, kn)} ${raw === "" ? "(empty)" : raw}: ${bad}; kept ${cur}`, true); }
         b.params = { ...(b.params || {}), [kn.name]: v };
-        msg(`${Words.block(b.name)}: ${knobWords(b, kn)} set to ${v} (Apply runs it)`);
+        msg(`${Words.block(b.name)}: ${knobWords(b, kn)} set to ${(kn.labels || {})[v] ?? v} (Apply runs it)`);   // its label
       });
       lab.append(ctl, why);
       fs.append(lab);

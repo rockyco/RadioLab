@@ -25,6 +25,7 @@ const Knobs = (() => {
       return Plots.sig(n / 1e3, 4, "kHz");
     return Plots.sig(n, 6, k.unit);
   }
+  const word = (k, a) => String((k.labels || {})[a] ?? a);   // a value's label (a capture's title), else the value
   const el = (tag, cls, attrs) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, attrs || {});
 
   function slider(k, send, steps) {   // steps: the allowed values when the knob is a choice of numbers
@@ -69,7 +70,10 @@ const Knobs = (() => {
     const row = el("div", "seg", { role: "radiogroup" });
     row.setAttribute("aria-label", k.label);
     const items = k.allowed.map((a) => {
-      const b = el("button", "", { type: "button", textContent: String(a), name: k.name, value: String(a) });
+      // a value read by its label where the knob gives one (its tip on hover), else by itself
+      const b = el("button", "", { type: "button", textContent: word(k, a), name: k.name, value: String(a) });
+      const tip = (k.tips || {})[a];
+      if (tip) b.title = tip;
       const why = (k.disabled || {})[a];
       const on = String(a) === String(k.value) || (isNum(a) && Number(k.value) === a);
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on ? "true" : "false");
@@ -132,14 +136,14 @@ const Knobs = (() => {
       [body, parts, kind] = [row, [cap, sw], "camera"];
     } else if (k.type === "enum" && k.allowed.length <= 5) {
       [body, parts] = buttons(k, send); kind = "buttons";
-    } else if (k.type === "enum" && k.allowed.every(isNum)) {
+    } else if (k.type === "enum" && k.allowed.every(isNum) && !k.labels) {   // labelled numbers (a packet's title): a list
       [body, parts] = slider(k, send, k.allowed); kind = "steps";
     } else if (k.type === "enum") {
       const input = el("select", "", { name: k.name });
       for (const a of k.allowed) {
         const why = (k.disabled || {})[a];
-        const o = new Option(why ? `${a} (n/a)` : String(a), String(a));
-        if (why) { o.disabled = true; o.title = why; }
+        const o = new Option(why ? `${word(k, a)} (n/a)` : word(k, a), String(a));
+        if (why) { o.disabled = true; o.title = why; } else if ((k.tips || {})[a]) o.title = k.tips[a];
         input.append(o);
       }
       input.value = String(k.value);

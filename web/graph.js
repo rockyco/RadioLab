@@ -95,15 +95,14 @@ const Graph = (() => {
     }
   }
 
-  // what a port carries, in words (a port's tooltip reads its tag and this, never its key and dtype)
-  const CARRIES = { u8: "bytes", c64: "complex samples", i16x2: "complex integer samples", f32: "real values", llr8: "soft bits" };
+  // what a port carries, in words (Words.dtype): a port's tooltip reads its tag and this, never its key and dtype
   function portRow(p, side) {
     const r = document.createElement("div");
     r.className = "port " + side;
     r.dataset.port = p.name;
     r.innerHTML = '<i class="dot"></i><span></span>';
     r.lastChild.textContent = p.label || p.name.replace(/_/g, " ");
-    r.title = `${r.lastChild.textContent}: ${CARRIES[p.dtype] || p.dtype}${p.rate_hz ? ", " + p.rate_hz / 1e6 + " MS/s" : ""}`;
+    r.title = `${r.lastChild.textContent}: ${Words.dtype(p.dtype)}${p.rate_hz ? ", " + p.rate_hz / 1e6 + " MS/s" : ""}`;
     return r;
   }
 
@@ -111,13 +110,15 @@ const Graph = (() => {
   function build(graph, select) {
     raw = graph;
     graph = xf(graph) || graph;
-    spec = { blocks: graph.blocks || [], edges: graph.edges || [] };
+    // what the session header says the profile offers: its Python (/api/source) and an editor on its chain
+    spec = { blocks: graph.blocks || [], edges: graph.edges || [], source: graph.source === true,
+             editable: graph.chain_edit !== false };
     onSelect = select;
     const view = $("#graphview");
     // a re-sent session with the same structure (every loop of the stream) keeps the nodes as they are: their
     // plots, an open code view and its scroll position; knob values are not part of the structure
     const now = JSON.stringify([spec.blocks.map((b) => [b.name, b.title, b.inputs, b.outputs, b.views]),
-      spec.edges.map((e) => [e.src, e.dst])]);
+      spec.edges.map((e) => [e.src, e.dst]), spec.source, spec.editable]);
     if (now === shape && view.querySelector(".node")) {   // kept: nothing moves, unless a relayout() asked for it
       if (spec.blocks.some((b) => !slot[b.name] && !dragged.has(b.name))) { layout(); edges(); }
       mark(selected); post(); return false;
@@ -143,12 +144,14 @@ const Graph = (() => {
         n.className = "node-note"; n.textContent = first.endsWith(".") ? first : first + "."; n.title = b.note;
         $("canvas.mini", node).after(n);
       }
-      const c = document.createElement("button");   // the block's own Python, shown inside the node
-      c.type = "button"; c.className = "open code-toggle"; c.textContent = "</>";
-      c.title = "show the Python this block runs (public model, read-only)";
-      c.addEventListener("pointerdown", (e) => e.stopPropagation());
-      c.addEventListener("click", (e) => { e.stopPropagation(); code(b.name, !coded.has(b.name)); });
-      $("header .acts", node).append(c);
+      if (spec.source) {   // the block's own Python, shown inside the node: only where the profile serves it
+        const c = document.createElement("button");
+        c.type = "button"; c.className = "open code-toggle"; c.textContent = "</>";
+        c.title = "show the Python this block runs (public model, read-only)";
+        c.addEventListener("pointerdown", (e) => e.stopPropagation());
+        c.addEventListener("click", (e) => { e.stopPropagation(); code(b.name, !coded.has(b.name)); });
+        $("header .acts", node).append(c);
+      }
       if (b.inside) {  // a block that declares a stage graph opens into it (inside.js)
         const o = document.createElement("button");
         o.type = "button"; o.className = "open"; o.textContent = "open"; o.title = `open the ${b.title || b.name} processing stages`;
@@ -162,7 +165,7 @@ const Graph = (() => {
       x.hidden = !picks.length;   // no editor on this page; the editor hides it on a block its chain does not hold
       x.addEventListener("pointerdown", (e) => e.stopPropagation());
       x.addEventListener("click", (e) => { e.stopPropagation(); pickAll({ block: b.name }, node); });
-      $("header .acts", node).append(x);
+      if (spec.editable) $("header .acts", node).append(x);   // a chain the profile cannot edit: no ⋯
       (b.inputs || []).forEach((p) => $(".ins", node).append(portRow(p, "in")));
       (b.outputs || []).forEach((p) => $(".outs", node).append(portRow(p, "out")));
       node.style.left = pos[b.name].x + "px"; node.style.top = pos[b.name].y + "px";
@@ -172,7 +175,7 @@ const Graph = (() => {
     layout();
     mark(selected);
     edges();
-    coded.forEach((name) => code(name, true));
+    if (spec.source) coded.forEach((name) => code(name, true)); else coded.clear();
     post();
     return true;
   }
@@ -209,7 +212,7 @@ const Graph = (() => {
   const HOLD_MS = 500, HOLD_PX = 8;
   function drag(node, name) {
     let start = null, hold = 0;
-    const edit = () => pickAll({ block: name }, node);
+    const edit = () => { if (spec.editable) pickAll({ block: name }, node); };   // no editor: a press edits nothing
     const end = () => { clearTimeout(hold); start = null; };
     const press = () => { if (start && start.touch) { end(); edit(); } };   // a long press: the editor, no select
     node.addEventListener("pointerdown", (e) => {
@@ -293,7 +296,7 @@ const Graph = (() => {
         hit.addEventListener("click", pick); lab.addEventListener("click", pick);
         svg.append(hit);
       }
-      lab.textContent = [e.rate_hz ? `${e.rate_hz / 1e6} MS/s` : (CARRIES[e.dtype] || e.dtype || ""), rate ? Plots.num(rate, 1, "pkt/s") : ""]
+      lab.textContent = [e.rate_hz ? `${e.rate_hz / 1e6} MS/s` : Words.dtype(e.dtype), rate ? Plots.num(rate, 1, "pkt/s") : ""]
         .filter(Boolean).join(direct ? "\n" : " · ");   // over a gap: two short lines, so it stays inside the gap
       lab.classList.toggle("two", direct);
       lab.title = "sample rate on this edge, and the stream's packets per second (the same on every edge; Speed sets it)" +
@@ -332,15 +335,16 @@ const Graph = (() => {
 
   // basis: {view: "model" | "RTL" | "board"}; held: {view: reason} a view this backend withholds (its badge says so,
   // never a basis); shown: the glance's view, its badge first
-  function badges(block, basis, held = {}, shown = null) {
+  function badges(block, basis, held = {}, shown = null, titles = {}, absent = {}) {
     const el = $(`.node[data-block="${block}"] .badges`);
     if (!el) return;
     const list = Object.entries(basis).sort(([a], [b]) => (b === shown) - (a === shown));
     el.replaceChildren(...list.map(([v, b]) => {
       const s = document.createElement("span"), why = held[v];
       s.className = "badge" + (v === shown ? " glance" : "");
-      s.dataset.basis = why ? "withheld" : b; s.dataset.view = v;
-      s.textContent = `${v} · ${why ? "withheld" : b}`;
+      const said = why ? (absent[v] ? "absent" : "withheld") : b;
+      s.dataset.basis = said; s.dataset.view = v;
+      s.textContent = `${titles[v] || v} · ${said}`;
       if (why) s.title = why;
       return s;
     }));
@@ -363,5 +367,6 @@ const Graph = (() => {
   const rebuild = () => (raw ? build(raw, onSelect) : false);
   const markEdge = (key) => { selEdge = key; edges(); };
   const hooks = (o) => { xf = o.transform || xf; post = o.post || post; pickable = o.pickable || pickable; if (o.pick) picks.push(o.pick); };
-  return { build, edges, mark, busy, downstream, badges, mini, relayout, rebuild, markEdge, hooks, spec: () => spec };
+  return { build, edges, mark, busy, downstream, badges, mini, relayout, rebuild, markEdge, hooks, spec: () => spec,
+           editable: () => spec.editable };
 })();

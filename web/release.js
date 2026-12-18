@@ -49,19 +49,33 @@
     $("rel-check").disabled = false;
   }
 
+  // The session header's 'release' names the release notes that apply to the profile shown, null: none (no panel and
+  // no button to one; the server's notes are another profile's). A header without the key says nothing: as served.
+  let served = null, applies = true;   // served: this server's release (/api/release), null until it answers
+  // The panel opens only on notes that apply: a click that reaches a hidden button (a script's) opens nothing.
+  const show = (on) => {
+    on = !!(on && served && applies);
+    $("rel-panel").hidden = !on; $("release").setAttribute("aria-expanded", String(on));
+  };
+  function sync() {
+    $("release").hidden = !(served && applies);
+    if (!applies) { show(false); $("rel-now").replaceChildren(); $("rel-updates").replaceChildren(); }
+    else if (served && !$("rel-now").firstChild) $("rel-now").replaceChildren(entry(served));
+  }
+
   async function start() {
     let status, r;
     try { [status, r] = await ask("api/release"); } catch (e) { return; }
     if (status !== 200) return;
     const button = $("release");
     button.textContent = `v${r.version}`;
-    button.hidden = false;
-    $("rel-now").replaceChildren(entry(r));
+    served = r;
+    sync();
     $("rel-check").hidden = !r.updates;
-    const show = (on) => { $("rel-panel").hidden = !on; button.setAttribute("aria-expanded", String(on)); };
     button.addEventListener("click", () => show($("rel-panel").hidden));
     $("rel-close").addEventListener("click", () => { show(false); button.focus(); });
     $("rel-check").addEventListener("click", updates);
   }
+  window.Release = { session(h) { if (h && "release" in h) { applies = h.release != null; sync(); } } };
   start();
 })();

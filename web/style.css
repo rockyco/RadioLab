@@ -166,11 +166,23 @@ canvas.mini { height: 62px; border: 1px solid var(--line); background: var(--plo
 .est { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 14px; font-size: .85rem; }
 .est div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--line); }
 .est span { color: var(--muted); }
+.est.rows { display: block; overflow-x: auto; }
+.est.rows table { border-collapse: collapse; width: 100%; }
+.est.rows th, .est.rows td { text-align: left; padding: 2px 8px 2px 0; border-bottom: 1px dashed var(--line); white-space: nowrap; }
+.est.rows th { color: var(--muted); font-weight: normal; }
+/* the verdict (its words carry the why) wraps inside its cell: the table fits its panel, never cut on the right */
+.est.rows td:last-child { white-space: normal; overflow-wrap: anywhere; min-width: 10em; }
+/* a phone scrolls the table inside its panel (.est.rows overflow-x); the row's name stays in view beside its verdict */
+.est.rows td:first-child, .est.rows th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); }
 @media (max-width: 420px) {
   body { padding: 8px; }
   canvas { height: 160px; }
   canvas.mini { height: 54px; }
   .knob select, .knob input[type=number]:not(.exact) { width: 110px; }
+  /* a phone: name, value, reference and difference on one line, the verdict wrapped under its row */
+  .est.rows tr { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; column-gap: 6px; }
+  .est.rows th, .est.rows td { white-space: normal; overflow-wrap: anywhere; padding-right: 0; position: static; }
+  .est.rows td:last-child, .est.rows th:last-child { grid-column: 1 / -1; min-width: 0; }
 }
 
 /* inside the RX: the stage graph and one stage's views */

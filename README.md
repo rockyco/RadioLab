@@ -59,6 +59,16 @@ Blocks: `source` -> `channel` -> `rx` -> `compare`.
 
 The Wi-Fi receiver in this repository is `radiolab/models/wifi/rx_open.py`, a floating-point receiver written from IEEE 802.11-2020 clauses 17, 19 and 21: one spatial stream, 20 MHz, BCC and LDPC. It is the receiver a clone runs, and the RX-PHY block's note says so. On a machine where AlgoSilicon's receiver is installed, the demo runs that one instead (the note is then absent); `RADIOLAB_RX=open` selects the open receiver there.
 
+### The wlansync declared chain
+
+`radiolab/flow/declared.py` runs a declared chain: a chain file that declares its own block kinds, tapped points and views (the declared form of the chain file schema) and carries no model code. `data/wlansync/chain.public.json` is one such declaration: the synchronisation front end of an 802.11 receiver (prefilter, packet detect, CFO and timing estimate, align and derotate) as coarse stages, with only its public points drawn.
+
+Its five synthetic plays (`standard`, `formats`, `ack24_train_880`, `data_sifs_ack24_sifs_data`, `data_sifs_ack6_sifs_data`) are in `data/wlansync/` as recorded view streams labelled "model replay (recorded)": each view message is the one the profile sent on a public tier, played back by the static replay. They are model runs; no board or RTL run is claimed for them.
+
+This edition holds no capture reader: a declared chain served here states "no capture reader in this edition" in every block's note, and the recordings are what plays. `tests/test_declared_open.py` holds that, and each recording's digest against `data/wlansync/manifest.json`.
+
+The design's L0 model and its HLS C++ are published as a tutorial in the Python2HLS project's own repository; this repository does not carry them.
+
 ## Architecture
 
 - `radiolab/core`: the flowgraph. Blocks with typed ports exchange frames; a session runs a graph.
@@ -145,7 +155,7 @@ PY
 ## What is in this repository
 
 - `radiolab/core` (7 files): the flowgraph: blocks, ports, frames, the graph and the session (record, process)
-- `radiolab/flow` (7 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
+- `radiolab/flow` (9 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
 - `radiolab/views` (8 files): the view computations, the wire protocol and the view server (animate)
 - `radiolab/io` (3 files): SigMF and ZeroMQ input and output
 - `radiolab/backends` (3 files): the math backend and the reference-receiver plugin runner
@@ -155,14 +165,25 @@ PY
 - `web` (22 files): the browser page: chain view, block panels and views
 - `vectors` (30 files): SigMF test vectors
 - `reports` (3 files): cross-validation and throughput reports
-- `data` (2 files): recorded evidence data that the Wi-Fi demo's views replay
-- `tests` (67 files): the test suite and the boundary check
+- `data` (9 files): recorded evidence data that the Wi-Fi demo's views replay
+- `tests` (69 files): the test suite and the boundary check
 
 Everything else is listed under What is commercial; `tests/boundary.py` fails if any of it appears in the tree.
 
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.0 (2026-12-18): Declared chains and the wlansync replay
+
+- A chain file can be declared: its points, kinds and views name what a design measured elsewhere, and the frames come from a capture by point id; a declared chain runs nothing.
+- The views read a declaration's fields, markers, flags, references and tolerances; an estimate judged against another estimate reads 'agrees' or 'disagrees', never pass.
+- The wlansync profile ships its declaration and five synthetic plays recorded as replay streams, with its coarse stages (prefilter, detect, estimate, output) public; the open edition has no capture reader and says so.
+- A Wi-Fi stage with no code in this edition says why in the Code tab, never an empty card.
+
+Breaks:
+
+- A profile names the flowgraph series it is written for: a profile written for 0.2 sets SERIES = "0.3" (radiolab/demos/wifi_live.py, radiolab/flow/declared.py) after checking its hooks against this release.
+
 ### 0.2.1 (2026-12-17): Fixes to the open edition's words, Code tab and command line
 
 - The Low SNR preset's description says what the run shows: near the decoding threshold, an occasional packet is lost over many runs.

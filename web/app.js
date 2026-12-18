@@ -15,7 +15,7 @@ const PANELS = {
   correlation: ["Correlation", "L-STF autocorrelation and L-LTF cross-correlation."],
   packets: ["Packets", ""],
   bytes: ["Bytes", ""],
-  estimates: ["Receiver estimates", "The math receiver's own outputs for the latest packet."],
+  estimates: ["Receiver estimates", "Each estimate of the latest packet."],
   raster: ["Payload", "The octets of the source a packet carries."],
   segments: ["Segments", "The packet as built, a span per field or piece by its size."],
   tiles: ["Packets as received", "A tile per packet: green kept (and acknowledged), amber failed its check, red nothing decoded."],
@@ -87,6 +87,7 @@ function showStream() { setStatus(streamStatus()); }
 function note(text, err) { const m = $("#insp-msg"); m.textContent = text || ""; m.classList.toggle("err", !!err); }
 
 function onSession(h) {
+  if (window.Release) Release.session(h);   // which release notes apply to this profile, or none (release.js)
   // which run's header the page shows: a backend switch is done when a newer header names that backend
   S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, tally: h.tally,
     packet_s: h.packet_s || (S.header && S.header.packet_s) };   // the packet interval at Speed 1x
@@ -118,7 +119,9 @@ function onSession(h) {
   $("#throughput").title = "How fast each receiver computed its last run. The pkt/s on the edges is the stream: " +
     `the packets played per second, set by Speed${perS}, and no faster than the receiver computes them: ` +
     "a run computed slower than it plays waits for the next.";
-  const graph = h.graph || { blocks: [] };
+  // what the profile offers, as its header says: its Python (the </>), an editor on its chain, the bases it draws on
+  const graph = { ...(h.graph || { blocks: [] }), source: h.source, chain_edit: h.chain_edit };
+  guide(h);
   S.spec = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b]));
   S.knobs = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b.knobs || []]));
   S.viewKnobs = (h.knobs && h.knobs.views) || [];
@@ -177,6 +180,25 @@ function replayEnded(h) {   // a recorded board run ended: its last packet stays
   setStatus("board replay ended");
 }
 
+// The graph's guide says what this page offers (the session header): the editor's sentences only where the chain
+// can be edited, and only the badges of the bases its views draw on (``bases``; every one where the header names none).
+function guide(h) {
+  const off = h.chain_edit === false, bases = Array.isArray(h.bases) ? h.bases : null;
+  document.querySelectorAll(".graph-guide [data-guide=edit]").forEach((e) => { e.style.display = off ? "none" : ""; });
+  document.querySelectorAll(".graph-guide [data-basis]").forEach((e) => {
+    e.style.display = bases && !bases.includes(e.dataset.basis) ? "none" : "";
+  });
+  const ce = $("#chain-edit");
+  if (ce) ce.style.display = off ? "none" : "";
+}
+
+// A set the profile pins its loop on (``hold``, flow.Live.LOOP_PINS): the server paused the stream there, so the
+// page's Play/Pause says paused, and Play goes on from that packet.
+function held() {
+  const b = $("#play");
+  b.setAttribute("aria-pressed", "true"); b.textContent = "Play";
+}
+
 function onStatus(h) {
   if (h.state === "ended") return replayEnded(h);
   if (h.state === "busy") return Presence.busy(h);     // every place is taken: the close that follows retries
@@ -187,6 +209,7 @@ function onStatus(h) {
   if (h.state === "processing") { setStatus(`processing ${what}`); note(`processing ${what}: computing the new run, it plays when done ...`); return; }
   if (h.state === "board") { setStatus(h.message.startsWith("Board: off") ? "board off: no session running" : h.message); return; }
   Graph.busy([]);
+  if (h.state === "ready" && h.hold) held();
   if (h.state === "refused") setStatus("refused"); else showStream();
   if (h.state === "refused") S.holdAccumulated = false;   // nothing restarts: the views fill again from the same run
   note(h.message, h.state === "refused");
@@ -194,6 +217,7 @@ function onStatus(h) {
 }
 
 function setKnob(block, param, value) {
+  if (value === "" || value == null) return;   // a select re-rendered under the pointer sends no choice: nothing to set
   if (block === "rx" && param === "backend" && !value) {   // no such backend in the list: nothing to switch to
     if (S.header) $("#backend").value = S.header.backend;
     return;
@@ -247,6 +271,7 @@ function select(name) {
   $("#panels").replaceChildren(...(spec.note ? [notePanel(spec.note)] : []), ...views.map((v) => panel(name, v)));
   if (views.includes("packets")) for (const r of S.rows.values()) addCell(r);
   views.forEach((v) => dirty.add(name + "/" + v));
+  fold();
   requestAnimationFrame(draw);
 }
 
@@ -257,14 +282,14 @@ function notePanel(text) {
   p.className = "panel wide rx-note"; c.className = "caption";
   text.split(/(\S+@\S+\.[a-z]+)/).forEach((t, i) => {
     if (i % 2) { const a = document.createElement("a"); a.href = "mailto:" + t; a.textContent = t; c.append(a); }
-    else c.append(t);
+    else if (t) { const n = document.createElement("span"); n.className = "note-text"; n.textContent = t; c.append(n); }
   });
   p.append(c);
   return p;
 }
 
 function panel(block, view) {
-  const [title, caption] = PANELS[view] || [view, ""];
+  const [kindTitle, caption] = PANELS[view] || [view, ""], title = (blk(block).titles || {})[view] || kindTitle;
   const p = document.createElement("section");
   // a strip takes the row, a picture two columns at least; layout.js places the rest so that every row is full
   p.className = "panel" + (["envelope", "bytes", "segments"].includes(view) ? " wide" : view === "media" ? " picture" : "");
@@ -285,7 +310,7 @@ function panel(block, view) {
   p.insertAdjacentHTML("beforeend", body + '<p class="caption"></p>');
   $(".caption", p).innerHTML = caption;
   const why = (blk(block).held || {})[view];
-  if (why) withhold(block, view, why, p);
+  if (why) withhold(block, view, why, p, (blk(block).absent || {})[view]);
   return p;
 }
 
@@ -302,10 +327,19 @@ function handle(h, body) {
     arrive(name, h.packet);
     if (name === "rx" || name === Inside.block()) Inside.refresh();   // an open block follows the RX's packets
   }
-  if (h.withheld || (b.held || {})[h.view]) withhold(name, h.view, h.withheld);
+  if (h.title) {                          // a declared title (draft 5) names the panel in place of its view kind's
+    if ((b.titles ||= {})[h.view] !== h.title) { b.titles[h.view] = h.title; badges(name); }   // and its badge
+    const t = $(`.panel[data-block="${name}"][data-view="${h.view}"] h2`);
+    if (t) t.textContent = h.title;
+  }
+  if (h.withheld || (b.held || {})[h.view]) withhold(name, h.view, h.withheld, undefined, h.absent);
+  if (h.withheld && h.view === "correlation" && b.views.correlation) delete b.views.correlation.marks;   // no stale marker words
   if (h.withheld) return;                                                              // no data here: the reason shows
   if (h.view === "packets") addRow(h.row || {});
-  else if (h.view === "estimates") b.views.estimates = h.estimates;
+  else if (h.view === "estimates") {                                                  // rows (C3) or the key/value form
+    b.views.estimates = h.rows ? { rows: h.rows } : h.estimates;
+    (b.notes ||= {}).estimates = h.note || "";        // a message without a note clears the last one
+  }
   else if (h.view === "segments") b.views.segments = h;                              // header-only: the spans
   else if (h.view === "tiles") addTile(b, h);                                         // a tile a packet
   else if (S.holdAccumulated && ACCUMULATED.includes(h.view)) return;   // the old settings' run, still in flight
@@ -327,13 +361,27 @@ function addTile(b, h) {
   if (old) { t.seen[old.status]--; t.delete(key); } else t.total++;
   t.seen[s] = (t.seen[s] || 0) + 1;
   t.set(key, h.tile);
+  if (h.rate) t.rate = h.rate;                                       // the run's flag rate, as the message states it
   while (t.size > TILES) t.delete(t.keys().next().value);
 }
 
+const MARK_KEYS = ["threshold", "plateau", "norm", "marker", "markers", "window", "y_unit"];
 function store(b, h, body) {
   const v = h.view;
-  if (v === "spectrum" || v === "correlation") (b.views[v] ||= {})[h.series || "metric"] = body;
-  else if (v === "waterfall") {
+  if (v === "spectrum" || v === "correlation") {
+    (b.views[v] ||= {})[h.series || "metric"] = body;
+    if (v === "correlation" && h.series_name) {   // the series' declared word (its legend), never a drawn series
+      const names = { ...(b.views.correlation.names || {}), [h.series]: h.series_name };
+      Object.defineProperty(b.views.correlation, "names", { value: names, writable: true, configurable: true });
+    }
+    if (v === "correlation" && MARK_KEYS.some((k) => h[k] != null)) {   // its annotations (C3), beside the series:
+      const old = b.views.correlation.marks || { markers: [] }, marks = { ...old };   // each key the message carries
+      for (const k of ["threshold", "plateau", "norm", "window", "y_unit"]) if (h[k] != null) marks[k] = h[k];
+      if (h.marker || h.markers) marks.markers = [h.marker, ...(h.markers || [])].filter(Boolean);
+      marks.note = h.note || "";   // a marker outside the drawn window, in words in its own point's frame
+      Object.defineProperty(b.views.correlation, "marks", { value: marks, writable: true, configurable: true });
+    }
+  } else if (v === "waterfall") {
     const nfft = h.shape[h.shape.length - 1], rows = (b.views.waterfall ||= []);
     if (rows.length && rows[0].length !== nfft) rows.length = 0;
     const fresh = [];
@@ -359,7 +407,8 @@ function store(b, h, body) {
   } else if (v === "raster") {
     b.views.raster = { data: body, shape: h.shape, n_bytes: h.n_bytes, packet: h.packet };
   } else if (v === "envelope") b.views.envelope = { data: body, shape: h.shape || [body.length], fields: h.fields || [],
-    step: h.step || 1, fine: h.fine || [0, 0], samples: h.samples, label: h.label, packet: h.packet, sliced: !!h.sliced };
+    step: h.step || 1, fine: h.fine || [0, 0], samples: h.samples, label: h.label, point: h.point, packet: h.packet, sliced: !!h.sliced,
+    markers: h.markers || [], note: h.note || "" };   // a declared marker (draft 7), in its frame or in words
   else b.views[v] = body;
 }
 
@@ -398,28 +447,53 @@ function tick() {
 }
 
 // A view this backend gives no data for (the message's ``withheld``): the panel says so, with the reason, in the
-// place of its plot; the next message with data takes the place back.
-function withhold(block, view, why, p = $(`.panel[data-block="${block}"][data-view="${view}"]`)) {
-  const held = (blk(block).held ||= {});
-  const moved = (held[view] || "") !== (why || "");
+// place of its plot; the next message with data takes the place back. An absence the profile states (``absent``: no
+// aligned output in this packet) is no withholding: its reason is said plainly, never "on this backend".
+const sayAbsent = (why) => why[0].toUpperCase() + why.slice(1) + ".";
+function withhold(block, view, why, p = $(`.panel[data-block="${block}"][data-view="${view}"]`), absent = false) {
+  const held = (blk(block).held ||= {}), stated = (blk(block).absent ||= {}), is = !!(why && absent);
+  const moved = (held[view] || "") !== (why || "") || !!stated[view] !== is;
   if (why) held[view] = why; else delete held[view];
+  if (is) stated[view] = true; else delete stated[view];
   if (moved) {   // the glance moves to the next view offered (draw.js miniView), the badges say what is shown
     badges(block);
     dirty.add(block + "/" + miniView(block));
     requestAnimationFrame(draw);
   }
-  if (!p || (p.dataset.withheld || "") === (why || "")) return;
+  const tag = p && $(".basis", p), basis = is ? "" : blk(block).basis[view] || "";   // an absence has no basis
+  if (tag) { tag.textContent = basis || "none"; if (basis) tag.dataset.basis = basis; else delete tag.dataset.basis; }
+  if (!p || ((p.dataset.withheld || "") === (why || "") && p.classList.contains("absent") === is)) return;
   p.classList.toggle("withheld", !!why);
+  p.classList.toggle("absent", is);
   if (why) p.dataset.withheld = why; else delete p.dataset.withheld;
   let n = $(".withheld-note", p);
   if (why && !n) { n = document.createElement("p"); n.className = "caption withheld-note"; p.append(n); }
-  if (n) n.textContent = why ? `Not available on this backend: ${why}.` : "";
+  if (n) n.textContent = !why ? "" : is ? sayAbsent(why) : `Not available on this backend: ${why}.`;
+  fold();
 }
 
-// A block's badges: a view's basis, or "withheld" for a view this backend gives no data for; the glance's view first.
+// A block every view of which is withheld reads as one panel of one line (review 2026-12-18): its note, when the
+// server gives one, then each reason, the view panels hidden; without a note, each panel its reason alone.
+function fold() {
+  const views = [...document.querySelectorAll("#panels .panel[data-view]")], note = $("#panels .rx-note .caption");
+  const all = views.length > 0 && views.every((p) => p.classList.contains("withheld"));
+  const absent = all && views.every((p) => p.classList.contains("absent"));   // stated absences: the reasons alone
+  if (note) note.querySelectorAll(".note-text, a").forEach((t) => { t.hidden = absent; });
+  views.forEach((p) => {
+    p.style.display = all && note ? "none" : "";
+    p.querySelectorAll(".caption:not(.withheld-note)").forEach((c) => { c.style.display = all ? "none" : ""; });
+  });
+  if (!note) return;
+  let s = $(".folded", note);
+  if (all && !s) { s = document.createElement("span"); s.className = "folded"; note.append(s); }
+  if (s) s.textContent = all ? (absent ? "" : " ") + views.map((p) => $(".withheld-note", p).textContent).join(" ") : "";
+}
+
+// A block's badges: a view's basis, or "withheld" for a view this backend gives no data for ("absent" for one the
+// profile states is absent); the glance's view first, each named by its declared title when it has one.
 function badges(block) {
   const b = blk(block);
-  Graph.badges(block, b.basis, b.held || {}, miniView(block));
+  Graph.badges(block, b.basis, b.held || {}, miniView(block), b.titles || {}, b.absent || {});
 }
 
 function setBasis(block, view, basis) {

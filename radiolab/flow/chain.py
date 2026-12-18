@@ -8,7 +8,8 @@
 
 ``faults(chain, registry, required)`` names every fault it finds (an empty list: the chain is good): the schema, the
 size bound, an unknown kind, a duplicate name, a param that is not a knob of its kind or is outside the knob's range,
-an endpoint that is not ``block.port`` or names an unknown block or port, a dtype or rate mismatch, an input
+an endpoint that is not ``block.port`` or names an unknown block or port, a dtype or rate mismatch (or, across rec
+ports that both name their fields, a field mismatch), an input
 connected twice or left unconnected, a cycle, and a block the profile's hooks require that is missing (or of another
 kind). ``build`` makes the Graph of a good chain, blocks and edges in the file's order; ``check`` raises
 ``ChainError`` (a ValueError) carrying the faults.
@@ -120,6 +121,9 @@ def faults(chain, registry: Registry, required: dict[str, str] | None = None) ->
             out.append(f"edge {src} -> {dst}: dtype mismatch ({src} is {op.dtype}, {dst} is {ip.dtype})")
         elif op.rate_hz is not None and ip.rate_hz is not None and op.rate_hz != ip.rate_hz:
             out.append(f"edge {src} -> {dst}: rate mismatch ({src} at {op.rate_hz:g} Hz, {dst} at {ip.rate_hz:g} Hz)")
+        elif op.fields and ip.fields and tuple(op.fields) != tuple(ip.fields):
+            out.append(f"edge {src} -> {dst}: field mismatch ({src} carries {list(op.fields)}, {dst} reads "
+                       f"{list(ip.fields)})")
         if d in driven:
             out.append(f"input {dst} is connected twice (from {driven[d]} and {src})")
         driven[d] = src

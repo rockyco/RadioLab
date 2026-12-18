@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import cli
 from ..core import Block, Frame, Graph, Port
 from ..core.session import Session
 from ..views import compute
@@ -105,6 +106,7 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--rate", type=float, default=1.0, help="playback rate (packets per 0.25 s at 1)")
     args = ap.parse_args(argv)
+    cli.needs(ap, args, {"port": ("serve",), "rate": ("serve",)})
     cache = args.cache or Path(tempfile.mkdtemp(prefix="radiolab-tone-"))
     session = Session(tone_graph(), {}, cache, taps=TAPS)
     session.record({"source": {"packets": args.packets, "seed": 1}, "channel": {"snr_db": args.snr_db}})

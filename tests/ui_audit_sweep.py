@@ -2,7 +2,8 @@
 # Copyright 2026 AlgoSilicon Ltd
 """The fault sweep, for tests/ui_audit.py and tests/ui_sweep.py: every knob of every block the session header names,
 set through its own control, and after each set seven invariants of the page checked, each a named check
-"[sweep] <block>/<knob>=<choice> <invariant>: <what was seen>":
+"[sweep] <block>/<knob> <invariant>: <what was seen>" (quick: the state is the knob, the value set in the detail;
+full: "<block>/<knob>=<choice>"):
 
 1. liveness   every visible view redraws over three packets; a view whose messages are byte-identical over them is
               static by its own data (said so by the data, never by a list of names), and passes
@@ -328,6 +329,22 @@ def _echo_names(message, k, title):
 
 def _wval(v) -> str:
     return str(v).lower() if isinstance(v, bool) else str(v)
+
+
+FAR = " at its far bound"   # quick's second look at a knob: the same state, measured farther, never one more state
+
+
+def _state_label(tag, owner, knob, value, full):
+    """A set's state name. Quick names it by the knob alone: its one step is taken from the value the page holds when
+    the sweep reaches it (what earlier steps left), so a name with the value would differ between two sweeps of one
+    head; the value goes in the check's detail. Full sweeps every choice, so the value is the state."""
+    return f"{tag}{owner}/{knob}={value}" if full else f"{tag}{owner}/{knob}"
+
+
+def _states(labels):
+    """The distinct states a sweep visited (a far-bound look is a second look at its state, not another state): the
+    set two sweeps of one head must share, so a smaller count is less coverage."""
+    return sorted({l[:-len(FAR)] if l.endswith(FAR) else l for l in labels})
 
 
 def _far(k):
@@ -747,7 +764,7 @@ class Sweep:
                 moved = f"a run's packets: {r0[-1]} -> {r1[-1]}"
         if not moved and far is not None and not problems:   # one step below the noise: the farther bound decides
             self.check(label, "knob", [], f"echo {echo['message'][:60]!r}; nothing moved at one step: measured at {far}")
-            self.set(block, group, {**k, "value": value}, far, w0, label.rsplit("=", 1)[0] + f"={far}", f0, fresh=False)
+            self.set(block, group, {**k, "value": value}, far, w0, label + FAR, f0, fresh=False)
             self.put(block, group, name, value)
             _, _, _, ms2, ft2 = self.window()
             return ms2, ft2
@@ -756,7 +773,7 @@ class Sweep:
                              f"nothing of its views {views} moved past its spread before the set") +
                             (f" (under its effect_when {k['effect_when']})" if k.get("effect_when") else ""))
         before = len(self.cur_findings)
-        self.check(label, "knob", problems, f"echo {echo['message'][:60]!r}; {moved}" if echo else moved)
+        self.check(label, "knob", problems, f"set to {value}: " + (f"echo {echo['message'][:60]!r}; {moved}" if echo else str(moved)))
         self.shots[-1] = (self.shots[-1][0], self.shots[-1][1], self.shots[-1][2] + self.cur_findings[before:])
         return [m for m in ms if m["t"] >= t_echo], fts
 
@@ -801,7 +818,8 @@ class Sweep:
                 self.ok(f"[sweep] known open {o['state']} {o['invariant']} no longer fails", False,
                         f"remove it from {OPEN.name}")
                 self.n_fail += 1
-        print(f"[sweep] {len(self.shots)} state(s), {self.n_fail} failing check(s), {time.monotonic() - t_start:.0f} s; "
+        states = _states(l for l, _, _ in self.shots)
+        print(f"[sweep] {len(states)} state(s) ({len(self.shots) - len(states)} further look(s)), {self.n_fail} failing check(s), {time.monotonic() - t_start:.0f} s; "
               f"gallery {self.out / 'index.html'}", flush=True)
         return self.n_fail
 
@@ -863,7 +881,7 @@ class Sweep:
                     _, _, _, w0, f0 = self.window()
                 for v in vals:
                     self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.3)
-                    got = self.set(name, g, k0, v, w0, f"{tag}{owner}/{k0['name']}={v}", f0,
+                    got = self.set(name, g, k0, v, w0, _state_label(tag, owner, k0["name"], v, self.full), f0,
                                    None if self.full else _far(k0))
                     if got:
                         w0, f0 = got
@@ -894,7 +912,7 @@ class Sweep:
             "figure{display:inline-block;vertical-align:top;margin:6px;padding:6px;border:1px solid #ccc;width:420px}"
             "figure.bad{border-color:#c33}img{max-width:300px;max-height:260px;margin:2px;border:1px solid #eee}"
             "img+img{max-width:100px}li.ok{color:#393}ul{padding-left:16px;margin:4px 0}</style>"
-            f"<h1>UI sweep: {len(self.shots)} states, {sum(1 for s in self.shots if s[2])} with findings</h1>" + "".join(rows))
+            f"<h1>UI sweep: {len(_states(l for l, _, _ in self.shots))} states, {sum(1 for s in self.shots if s[2])} with findings</h1>" + "".join(rows))
         (self.out / "findings.json").write_text(json.dumps([{"state": l, "shots": s, "findings": f} for l, s, f in self.shots], indent=1))
 
 

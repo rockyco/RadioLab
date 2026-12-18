@@ -22,6 +22,14 @@ def knob_label(knobs: list[dict], name: str) -> str:
     return next((k.get("label") or phrase(name) for k in knobs or [] if k.get("name") == name), phrase(name))
 
 
+def knob_value(knobs: list[dict], name: str, v) -> str:
+    """The value of knob ``name`` as a visitor reads it: the knob's own label for that value (its ``labels``, e.g. a
+    capture's title for its play), never its key; else ``value``."""
+    k = next((k for k in knobs or [] if k.get("name") == name), {})
+    said = k.get("labels") if isinstance(k.get("labels"), dict) else {}
+    return str(said[v]) if isinstance(v, (str, int)) and not isinstance(v, bool) and v in said else value(v)
+
+
 def phrase(key, labels: dict | None = None) -> str:
     key = str(key)
     return (labels or {}).get(key) or key.replace("_", " ")

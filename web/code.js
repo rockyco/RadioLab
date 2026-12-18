@@ -54,8 +54,9 @@ const Code = (() => {
     const key = query + "|" + (document.getElementById("backend") || {}).value;
     if (!cache.has(key)) {
       const r = await fetch(api("api/source?" + query), { cache: "no-store" });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || data.message || r.status);
+      let data = null;   // a body that is not JSON (a bare 404) is no listing: never its parse error
+      try { data = JSON.parse(await r.text()); } catch (e) { data = null; }
+      if (!r.ok || !data || typeof data !== "object") throw new Error((data && (data.error || data.message)) || "");
       cache.set(key, data);
     }
     return cache.get(key);
@@ -66,7 +67,7 @@ const Code = (() => {
     el.innerHTML = '<p class="caption">loading ...</p>';
     try { render(el, await load(query)); } catch (e) {
       el.innerHTML = '<p class="caption err"></p>';
-      el.firstChild.textContent = "could not load the code: " + e.message;
+      el.firstChild.textContent = "code not available" + (e.message ? ": " + e.message : "");
     }
   }
 

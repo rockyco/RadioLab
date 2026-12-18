@@ -3,11 +3,15 @@
 """The vetted preset chains (radiolab/demos/chains/wifi_preset_*.json, radiolab.flow.presets): each checks against
 the registry and runs on Live to the digest its file records; GET api/chain/presets lists the files; POST
 api/chain/preset runs one by name alone (an unknown or path-like name refused) and is allowed on the hosted tier,
-where an arbitrary POST api/chain stays 403; the presets show what they say (clean: no loss, low SNR: loss, the MAC
-stress: several fragments an MSDU); the default and the image runs are unchanged."""
+where an arbitrary POST api/chain stays 403; the presets show what they say under EVERY receiver the demo can run
+(each description's one behavioural claim, ``CLAIMS``, measured on its vetted run: under the receiver this run
+selects, and in a checkout holding AlgoSilicon's receiver also under the open one, in a child run; the MAC stress:
+several fragments an MSDU); the default and the image runs are unchanged."""
 import os
 import collections
 import json
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -20,6 +24,7 @@ from radiolab.demos import wifi_media as M
 from radiolab.demos import wifi_public as P
 from radiolab.demos.wifi_live import Live
 from radiolab.flow import presets as PR
+from radiolab.models import private
 from radiolab.views.server import make_server
 
 FILES = sorted(WB.CHAINS.glob("wifi_preset_*.json"))
@@ -131,28 +136,55 @@ def test_the_server_carries_the_preset_body(tmp_path):
         srv.server_close()
 
 
+# A preset description's behavioural claim, as the page shows it, and what one vetted run (lost, packets) must show
+# for it to be true: every description carries exactly one (a new kind of claim is added here with its measure). The
+# 0.2.0 low_snr words ("some packets are lost") were true of AlgoSilicon's receiver only (2026-12-17).
+CLAIMS = {
+    "every packet decodes": lambda lost, n: lost == 0,
+    "keep every packet": lambda lost, n: lost == 0,
+    "defragmented at the receiver": lambda lost, n: lost == 0,
+    "are lost": lambda lost, n: lost > 0,
+    "an occasional packet is lost": lambda lost, n: lost <= n // 4,
+}
+NEEDS_RX = pytest.mark.skipif(private.receiver() is None, reason="RADIOLAB_RX=none: no receiver runs")
+
+
+def test_each_description_makes_exactly_one_known_claim():
+    for f in FILES:
+        text = json.loads(f.read_text())["description"]
+        assert len([c for c in CLAIMS if c in text]) == 1, (f.name, text)
+
+
+@NEEDS_RX
+@pytest.mark.parametrize("name", NAMES)
+def test_each_preset_shows_its_claim_under_this_receiver(runs, name):
+    live = runs[name][0]
+    text = json.loads(live.presets()[name].read_text())["description"]
+    claim = next(c for c in CLAIMS if c in text)
+    n = len(live.session.run["per_packet"])
+    assert CLAIMS[claim](_loss(live), n), f"{name} under the {Live.edition or 'private'} receiver: {_loss(live)}/{n} " \
+                                          f"lost, but its words say '{claim}'"
+
+
+@pytest.mark.skipif(not private.available() or private.receiver() == private.OPEN,
+                    reason="the open receiver is this run's own (or AlgoSilicon's is not installed)")
+def test_each_preset_shows_its_claim_under_the_open_receiver_too():
+    """Where this run selects AlgoSilicon's receiver, the claims are measured again under the open one, which every
+    clone runs: a description true of one receiver only fails here."""
+    env = {**os.environ, "RADIOLAB_RX": "open", "PYTHONDONTWRITEBYTECODE": "1"}
+    r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"{__file__}",
+                        "-k", "shows_its_claim_under_this_receiver"], env=env, capture_output=True, text=True,
+                       timeout=900, cwd=Path(__file__).resolve().parents[1])
+    assert r.returncode == 0, r.stdout[-2000:]      # 5 (nothing collected) fails too
+
+
 @pytest.mark.private   # needs the receiver model: skipped in a clone without it
 def test_the_presets_show_what_they_say(runs):
-    assert _loss(runs["clean_link"][0]) == 0
-    if Live.edition != "open":      # the open receiver decodes low_snr whole: test_low_snr_says_what_the_open_rx_shows
-        assert 0 < _loss(runs["low_snr"][0]) < len(runs["low_snr"][0].session.run["per_packet"])
-    assert _loss(runs["interferer"][0]) > 0
-    for name in ("multipath_cfo", "iq_imbalance", "mac_fragmentation"):    # decodable, as intended
-        assert _loss(runs[name][0]) == 0, name
     live = runs["mac_fragmentation"][0]
     assert live.values["mac"]["framing"] == "802.11 (standard)" and live.values["source"]["data"] == "image"
     per_msdu = collections.Counter(p["seq"] for p in (M.parse(bytes(f.data)) for f in live.session._outputs["tx.payload"])
                                    if p)
     assert per_msdu and all(n > 1 for n in per_msdu.values()), per_msdu
-
-
-@pytest.mark.skipif(Live.edition != "open", reason="the open receiver's own reading of the low_snr preset")
-def test_low_snr_says_what_the_open_rx_shows(runs):
-    """The open receiver decodes the vetted run whole at the preset's 14 dB, so the description promises no loss within
-    one run (the earlier 'some packets are lost' was not what the open edition shows): its words say 'occasional'."""
-    live = runs["low_snr"][0]
-    text = json.loads(live.presets()["low_snr"].read_text())["description"]
-    assert _loss(runs["low_snr"][0]) == 0 and "occasional" in text and "some packets are lost" not in text
 
 
 @pytest.mark.private   # needs the receiver model: skipped in a clone without it

@@ -13,5 +13,9 @@ const Words = (() => {
   const knob = (b, name) => ((((typeof S === "object" && S.knobs) || {})[b] || []).find((k) => k.name === name) || {}).label
     || String(name).replace(/_/g, " ");
   const needs = (kinds, name) => ((kinds || {}).needs || {})[name] || ((kinds || {}).required || {})[name] && "the demo is built on it" || "";
-  return { block, port, edge, knob, needs };
+  // what a stream of a dtype carries, in words (core/block.py DTYPES): a port's tooltip and an edge's label read this
+  const CARRIES = { u8: "bytes", c64: "complex samples", i16x2: "complex integer samples", f32: "real values", llr8: "soft bits",
+    rec: "records" };
+  const dtype = (d) => CARRIES[d] || d || "";
+  return { block, port, edge, knob, needs, dtype, CARRIES };
 })();
