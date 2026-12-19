@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 AlgoSilicon Ltd
-"""IEEE 802.11 MAC frames, bit-exact: build and parse Data, QoS Data, Null, QoS Null, Management, RTS, CTS, PS-Poll, Ack,
+"""IEEE 802.11 MAC frames, byte for byte: build and parse Data, QoS Data, Null, QoS Null, Management, RTS, CTS, PS-Poll, Ack,
 BlockAckReq and BlockAck (compressed bitmap).
 
 Every multi-octet MAC field is sent least significant octet first; addresses are sent in their written order. A frame

@@ -67,7 +67,7 @@ Its five synthetic plays (`standard`, `formats`, `ack24_train_880`, `data_sifs_a
 
 This edition holds no capture reader: a declared chain served here states "no capture reader in this edition" in every block's note, and the recordings are what plays. `tests/test_declared_open.py` holds that, and each recording's digest against `data/wlansync/manifest.json`.
 
-The design's Python model and its HLS C++ are a tutorial of their own, with a testbench and routed results: [github.com/rockyco/OpenWLAN](https://github.com/rockyco/OpenWLAN). This repository does not carry them.
+The design's Python model and its HLS C++ are a tutorial of their own, with a testbench and routed results: [github.com/rockyco/WLAN_Sync](https://github.com/rockyco/WLAN_Sync). This repository does not carry them.
 
 ## Architecture
 

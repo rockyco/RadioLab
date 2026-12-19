@@ -17,8 +17,7 @@
    "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
   },
   "references": {
-   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c",
-   "wlansync": "7ecaa8f9b5241d076332451a6f97c12671093986"
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
   },
   "plain": [
    "A demo can now show a design that ran elsewhere: its chain is declared, and what each point measured is replayed.",
