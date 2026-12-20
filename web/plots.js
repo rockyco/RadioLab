@@ -45,6 +45,17 @@ const Plots = (() => {
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const FIG = MATLAB.figure;
   const COLORS = () => MATLAB.plot.order;
+  // A colour's name from its hue (and grey for an unsaturated one): a caption names a line by the colour it is drawn
+  // in, read from the palette, never typed in (review 2026-12-19: "Q (pink)" was drawn orange).
+  const HUES = [[15, "red"], [40, "orange"], [70, "yellow"], [160, "green"], [200, "cyan"], [255, "blue"], [290, "purple"],
+    [335, "magenta"], [361, "red"]];
+  function colorName(hex) {
+    const n = parseInt(String(hex).replace("#", ""), 16), [r, g, b] = [16, 8, 0].map((s) => ((n >> s) & 255) / 255);
+    const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    if (d < 0.1) return mx > 0.85 ? "white" : mx < 0.15 ? "black" : "grey";
+    const h = ((mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+    return HUES.find(([t]) => h < t)[1];
+  }
   const FIELD_TINTS = MATLAB.plot.order.map((c) => c + "26");          // the plot colour order, translucent
   const root = document.documentElement.style;                          // the same colours for the SVG mini-plots
   [["--plot-bg", FIG.background], ["--plot-axes", FIG.axes], ["--plot-ink", FIG.axis],
@@ -114,29 +125,40 @@ const Plots = (() => {
   const zoomed = (v) => v.x0 > 0 || v.x1 < 1 || v.y0 > 0 || v.y1 < 1;
   const part = (lo, hi, f) => lo + (hi - lo) * f;          // the value at fraction f of [lo, hi]
 
-  // The x ticks [{t, f}] (f the fraction of the visible width): an array is fixed text spread end to end; an axis
-  // {min, max, unit, plus} is ticked at a nice step (1, 2 or 5 x 10^k) inside its visible part, at most ``most``
-  // ticks, with the decimals that step needs ("0" bare) and the unit on the last (the second review of 2026-12-18:
-  // ticks such as 0/1847/3694 or 0/92/184 read as noise).
+  // The one rounded-tick routine of every axis (visitor review 3, finding 4: ticks such as 0/1847/3694, 0.81/1.62/
+  // 2.43/3.24 or 0.021..0.151 read as noise): a step of 1, 2 or 5 x 10^k with at most ``most`` ticks over [lo, hi],
+  // the decimals that step needs, and the tick values. ``widen`` rounds the ends out to the step (a y axis whose ends
+  // are ticks) and starts a non-negative range at 0. null for a degenerate range.
+  // A widened end past a nice one by no more than NICE_SLACK of the range (under a line's width at any panel height)
+  // keeps the nice end: a peak of 1.001 reads on 0..1, never on 0..1.5 with the trace in part of the box (review 2 of
+  // wlansync, F2).
+  const NICE_SLACK = 0.005;
+  function niceTicks(lo, hi, most, widen) {
+    if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+    if (widen && lo >= 0) lo = 0;
+    const e = widen ? NICE_SLACK * (hi - lo) : 0;
+    for (let k = Math.floor(Math.log10((hi - lo) / most)); k < 400; k++) {
+      for (const m of [1, 2, 5]) {
+        const s = m * 10 ** k, j0 = widen ? Math.floor((lo + e) / s + 1e-9) : Math.ceil(lo / s - 1e-9);
+        const j1 = widen ? Math.ceil((hi - e) / s - 1e-9) : Math.floor(hi / s + 1e-9);
+        if (j1 - j0 + 1 > most) continue;
+        const vals = [];
+        for (let j = j0; j <= j1; j++) vals.push(j * s);
+        return { lo: widen ? j0 * s : lo, hi: widen ? j1 * s : hi, step: s, d: Math.max(0, -Math.floor(Math.log10(s) + 1e-9)), vals };
+      }
+    }
+    return null;
+  }
+  const tickText = (v, d) => (Math.abs(v) < 0.5 * 10 ** -d ? "0" : num(v, d));
+
+  // The x ticks [{t, f, v}] (f the fraction of the visible width): an array is fixed text spread end to end; an axis
+  // {min, max, unit, plus} is ticked by niceTicks inside its visible part, at most ``most`` ticks, the unit on the last.
   function xTicks(axis, view, most = 5) {
     if (Array.isArray(axis)) return axis.map((t, i) => ({ t, f: axis.length > 1 ? i / (axis.length - 1) : 0 }));
     const a = part(axis.min, axis.max, view.x0), b = part(axis.min, axis.max, view.x1);
-    const lo = Math.min(a, b), hi = Math.max(a, b);
-    if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [];
-    let s = null;
-    for (let k = Math.floor(Math.log10((hi - lo) / most)); s === null && k < 400; k++) {
-      for (const m of [1, 2, 5]) {
-        const st = m * 10 ** k;
-        if (Math.floor(hi / st + 1e-9) - Math.ceil(lo / st - 1e-9) + 1 <= most) { s = st; break; }
-      }
-    }
-    if (s === null) return [];
-    const d = Math.max(0, -Math.floor(Math.log10(s) + 1e-9)), j0 = Math.ceil(lo / s - 1e-9), j1 = Math.floor(hi / s + 1e-9);
-    const out = [];
-    for (let j = j0; j <= j1; j++) {
-      const v = j * s, t = Math.abs(v) < 0.5 * 10 ** -d ? "0" : num(v, d);
-      out.push({ t: `${axis.plus && v > 0 && t !== "0" ? "+" : ""}${t}`, f: (v - a) / (b - a), v });
-    }
+    const n = niceTicks(Math.min(a, b), Math.max(a, b), most, false);
+    if (!n) return [];
+    const out = n.vals.map((v) => { const t = tickText(v, n.d); return { t: `${axis.plus && v > 0 && t !== "0" ? "+" : ""}${t}`, f: (v - a) / (b - a), v }; });
     if (out.length && axis.unit) out[out.length - 1].t += " " + axis.unit;
     return out;
   }
@@ -153,22 +175,28 @@ const Plots = (() => {
     kept.forEach((k) => ctx.fillText(k.t, k.x, h - 3));
     ctx.canvas.xTicks = kept.map((k) => ({ t: k.t, x: k.x, v: k.v }));
   }
-  // The full view's y range widened to four equal steps of a nice size (1, 2, 2.5 or 5 x 10^k) and the decimals that
-  // step needs (review 2026-12-18: ticks such as 0.071 or 1847 read as noise); a degenerate range is left as it is.
-  function niceRange(lo, hi) {
-    if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo, hi, null];
-    for (let k = Math.floor(Math.log10((hi - lo) / 4)); k < 400; k++) {
-      for (const m of [1, 2, 2.5, 5]) {
-        const s = m * 10 ** k, a = Math.floor(lo / s + 1e-9) * s;
-        if (a + 4 * s >= hi - 1e-9 * s) return [a, a + 4 * s, Math.max(0, -k + (m === 2.5 ? 1 : 0))];
-      }
-    }
-    return [lo, hi, null];
+  // a magnitude of 10^4 or more reads with an SI prefix (4G, never 4000000000; review 2 of wlansync, F5)
+  const SI = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]];
+  // The y ticks [{t, v}] top to bottom over the visible [lo, hi], by niceTicks (the full view's ends are ticks: line
+  // widens its range by the same routine), the top one with the axis's unit when one is declared. A tick of an SI
+  // axis takes the decimals its step needs in that prefix's unit; a zero tick reads "0", never "0k" (F5).
+  function yTicks(lo, hi, unit) {
+    const n = niceTicks(lo, hi, 6, false), big = Math.max(Math.abs(lo), Math.abs(hi));
+    const [k, pre] = big >= 1e4 ? SI.find(([s]) => big >= s) : [1, ""];
+    const d = n ? Math.max(0, -Math.floor(Math.log10(n.step / k) + 1e-9)) : 2;
+    const out = (n ? n.vals : [lo, hi]).map((v) => { const t = tickText(v / k, d); return { v, t: t === "0" ? t : t + pre }; }).reverse();
+    if (out.length && unit) out[0].t += " " + unit;
+    return out;
   }
-  function yTicks(lo, hi, d0, unit) {   // five labels top to bottom over [lo, hi], the top one with the axis's unit
-    const d = d0 ?? (hi - lo >= 4 ? 0 : hi - lo >= 0.4 ? 2 : 3);     // a nice step's decimals; more when zoomed in
-    return [0, 1, 2, 3, 4].map((i) => { const v = hi - ((hi - lo) * i) / 4, t = Math.abs(v) < 0.5 * 10 ** -d ? num(0, d) : num(v, d);
-      return i === 0 && unit ? `${t} ${unit}` : t; });
+  // The y ticks' grid lines and labels at their values; canvas.yTicks: the ticks drawn.
+  function yAxis(ctx, ticks, lo, hi, L, T, pw, ph) {
+    ctx.fillStyle = FIG.axis;
+    for (const { t, v } of ticks) {
+      const y = T + ph * (1 - (v - lo) / (hi - lo));
+      gridLine(ctx, L, y, L + pw, y);
+      ctx.fillText(t, 2, y + 4, L - 6);
+    }
+    ctx.canvas.yTicks = ticks.map((k) => ({ t: k.t, v: k.v }));
   }
   function clipTo(ctx, x, y, pw, ph) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, pw, ph); ctx.clip(); }
   function badge(ctx, x, y, pw, view) {   // a zoomed plot says by how much; a click on it goes back (zoom.js)
@@ -194,14 +222,17 @@ const Plots = (() => {
     // the threshold and its label inside the range: the top at least threshold x 1.1 (review 2026-12-18)
     if (marks && marks.threshold != null && !yRange) [lo0, hi0] = [Math.min(lo0, marks.threshold),
       Math.max(hi0, marks.threshold + 0.1 * Math.abs(marks.threshold))];
-    let dn = null;
-    if (!yRange) [lo0, hi0, dn] = niceRange(lo0, hi0);
+    const nice = yRange ? null : niceTicks(lo0, hi0, 6, true);
+    if (nice) [lo0, hi0] = [nice.lo, nice.hi];
+    // a stepped 0/1 decision is drawn off the axis frame, so a bit that stays 0 is seen (visitor review 6, finding 1)
+    if (!yRange && series.some((s) => s.step)) lo0 -= 0.06 * (hi0 - lo0);
     const lo = part(lo0, hi0, view.y0), hi = part(lo0, hi0, view.y1);
-    const ticks = yTicks(lo, hi, view.y0 === 0 && view.y1 === 1 ? dn : null, opt.yUnit);
-    const L = axes ? opt.leftGutter ?? Math.max(40, 6 + Math.max(...ticks.map((t) => ctx.measureText(t).width))) : 2;
+    const ticks = yTicks(lo, hi, opt.yUnit);
+    const L = axes ? opt.leftGutter ?? Math.max(40, 6 + Math.max(...ticks.map((t) => ctx.measureText(t.t).width))) : 2;
     const B = axes ? 16 : 2, T = opt.bands && axes ? 18 : (axes ? 6 : 2);
     const pw = w - L - (axes ? 6 : 2), ph = h - B - T;
     canvas.plotBox = { L, T, pw, ph };
+    canvas.yTicks = ticks.map((k) => ({ t: k.t, v: k.v }));   // the y labels top to bottom, as drawn (a check reads them)
     const span = opt.span || Math.max(1, ...series.map((s) => s.data.length - 1));
     const i0 = view.x0 * span, i1 = view.x1 * span;
     const X = (i) => L + (pw * (i - i0)) / (i1 - i0), Y = (v) => T + ph * (1 - (v - lo) / (hi - lo));
@@ -216,13 +247,10 @@ const Plots = (() => {
       const tw = ctx.measureText(b.name).width, lvl = k % 2;
       if (tw < x1 - x0 + 8) ctx.fillText(b.name, Math.max(L, (x0 + x1 - tw) / 2), lvl ? T - 2 : 11 - 2);
     });
+    canvas.spans = shade(ctx, opt.spans, X, L, T, pw, ph, axes);
     if (axes) {
+      yAxis(ctx, ticks, lo, hi, L, T, pw, ph);
       ctx.fillStyle = FIG.axis;
-      for (let i = 0; i <= 4; i++) {
-        const y = T + (ph * i) / 4;
-        gridLine(ctx, L, y, L + pw, y);
-        ctx.fillText(ticks[i], 2, y + 4, L - 6);
-      }
       xAxis(ctx, xaxis, view, L, pw, h);
     }
     clipTo(ctx, L, T, pw, ph);
@@ -251,6 +279,27 @@ const Plots = (() => {
     badge(ctx, L, T, pw, view);
   }
 
+  // Shaded regions [{from, to, label}] in the drawn index (a span where the series has no meaning, e.g. a window past
+  // the signal's end): a hatched grey under the series, never hiding it, its label inside at the top when it fits.
+  // Returns where each was drawn, in CSS pixels (a span outside the view: none).
+  function shade(ctx, spans, X, L, T, pw, ph, axes) {
+    const drawn = [];
+    for (const s of spans || []) {
+      const x0 = Math.max(L, X(s.from)), x1 = Math.min(L + pw, X(s.to));
+      if (!(x1 > x0)) continue;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, T, x1 - x0, ph); ctx.clip();
+      ctx.fillStyle = FIG.axis + "14"; ctx.fillRect(x0, T, x1 - x0, ph);
+      ctx.strokeStyle = FIG.axis + "33"; ctx.lineWidth = 1; ctx.beginPath();
+      for (let x = x0 - ph; x < x1; x += 7) { ctx.moveTo(x, T + ph); ctx.lineTo(x + ph, T); }
+      ctx.stroke(); ctx.restore();
+      gridLine(ctx, x0, T, x0, T + ph);
+      const tw = s.label ? ctx.measureText(s.label).width : 0, shown = axes && tw && tw + 6 < x1 - x0;
+      if (shown) { ctx.fillStyle = FIG.axis; ctx.fillText(s.label, x1 - tw - 3, T + ph - 4); }
+      drawn.push({ x0, x1, label: s.label || "", labelled: !!shown });
+    }
+    return drawn;
+  }
+
   // A threshold (a dashed horizontal line labelled with its value) and markers (a vertical line each, in the plot
   // colour order: the design's first, the referee's second, labelled); returns where each was drawn, in CSS pixels.
   function annotate(ctx, marks, X, Y, L, T, pw, ph, axes) {
@@ -275,13 +324,19 @@ const Plots = (() => {
       // a marker on the frame's edge (the window's first or last sample) is drawn 1 px inside it, where it shows
       const x0 = X(k.i), x = x0 >= L - 0.5 && x0 < L + 1 ? L + 1 : x0 <= L + pw + 0.5 && x0 > L + pw - 1 ? L + pw - 1 : x0;
       ctx.strokeStyle = colors[n % colors.length]; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
-      const w = ctx.measureText(k.label).width, lx = Math.min(x + 3, L + pw - w);
+      // a label wider than the plot (a phone's) reads as its marker's name and sample ("trigger 401": the words up to
+      // its first ':' or ';'), the sentence left to the caption; only a name still too wide is cut, so no label is
+      // wider than its plot and none ends mid-sentence (visitor review 7, finding 2)
+      const fits = (t) => ctx.measureText(t).width <= pw - 2, head = String(k.label).split(/[:;]/)[0].trim();
+      let text = [k.label, k.at != null && `${head} ${k.at}`, head].filter(Boolean).find(fits) || head;
+      while (text.length > 1 && !fits(text)) text = text.slice(0, -2) + "\u2026";
+      const w = ctx.measureText(text).width, lx = Math.max(L + 1, Math.min(x + 3, L + pw - w));
       let line = 0;
       while (placed.some((q) => q.line === line && lx < q.lx + q.w + 4 && q.lx < lx + w + 4)) line++;
       placed.push({ line, lx, w });
       const ly = T + lh + lh * line;
-      if (axes) { ctx.fillStyle = ctx.strokeStyle; ctx.fillText(k.label, lx, ly); }
-      drawn.markers.push({ x, label: k.label, lx, ly, w, h: lh });
+      if (axes) { ctx.fillStyle = ctx.strokeStyle; ctx.fillText(text, lx, ly); }
+      drawn.markers.push({ x, label: k.label, shown: text, lx, ly, w, h: lh });
     });
     ctx.restore();
     return drawn;
@@ -330,17 +385,72 @@ const Plots = (() => {
   }
 
   // The I/Q square of the constellation views: comm.ConstellationDiagram's axes limits (+-A) at full view, the zoom
-  // window's part of it otherwise; toPx maps an (I, Q) value to the canvas.
+  // window's part of it otherwise; toPx maps an (I, Q) value to the canvas. A large canvas (the inspector, 160 px or
+  // more) keeps a margin left and below for the I and Q ticks (iqAxes); a glance spans the whole square.
   function iqSquare(canvas, w, h, view) {
-    const A = MATLAB.constellation.axesLimits[1], side = Math.min(w, h), bx = (w - side) / 2, by = (h - side) / 2;
+    const A = MATLAB.constellation.axesLimits[1], ticks = Math.min(w, h) >= 160, L = ticks ? 34 : 0, B = ticks ? 16 : 0;
+    const side = Math.min(w - L, h - B), bx = L + (w - L - side) / 2, by = (h - B - side) / 2;
     const ix0 = part(-A, A, view.x0), ix1 = part(-A, A, view.x1), qy0 = part(-A, A, view.y0), qy1 = part(-A, A, view.y1);
     canvas.plotBox = { L: bx, T: by, pw: side, ph: side };
-    return { bx, by, side, toPx: (i, q) => [bx + ((i - ix0) / (ix1 - ix0)) * side, by + ((qy1 - q) / (qy1 - qy0)) * side] };
+    return { bx, by, side, ticks, ix0, ix1, qy0, qy1,
+      toPx: (i, q) => [bx + ((i - ix0) / (ix1 - ix0)) * side, by + ((qy1 - q) / (qy1 - qy0)) * side] };
   }
-  function iqAxes(ctx, sq) {   // the I = 0 and Q = 0 lines, where they are in view
+  // The I = 0 and Q = 0 lines, where they are in view; on a large square the I ticks below and the Q ticks left, by
+  // the one tick routine (niceTicks) over the visible part, each with its grid line (canvas.xTicks, canvas.yTicks).
+  function iqAxes(ctx, sq) {
     const [x, y] = sq.toPx(0, 0);
     if (x >= sq.bx && x <= sq.bx + sq.side) gridLine(ctx, x, sq.by, x, sq.by + sq.side);
     if (y >= sq.by && y <= sq.by + sq.side) gridLine(ctx, sq.bx, y, sq.bx + sq.side, y);
+    if (!sq.ticks) return;
+    const ti = niceTicks(sq.ix0, sq.ix1, 5, false), tq = niceTicks(sq.qy0, sq.qy1, 5, false);
+    ctx.save(); ctx.fillStyle = FIG.axis; ctx.font = "10px system-ui, sans-serif";
+    const xt = (ti ? ti.vals : []).map((v) => ({ v, t: tickText(v, ti.d) }));
+    const yt = (tq ? tq.vals : []).map((v) => ({ v, t: tickText(v, tq.d) }));
+    for (const k of xt) {
+      const [px] = sq.toPx(k.v, 0), tw = ctx.measureText(k.t).width;
+      gridLine(ctx, px, sq.by, px, sq.by + sq.side);
+      ctx.fillText(k.t, Math.min(Math.max(sq.bx, px - tw / 2), sq.bx + sq.side - tw), sq.by + sq.side + 12);
+    }
+    for (const k of yt) {
+      const [, py] = sq.toPx(0, k.v);
+      gridLine(ctx, sq.bx, py, sq.bx + sq.side, py);
+      ctx.fillText(k.t, 2, Math.min(Math.max(sq.by + 8, py + 4), sq.by + sq.side), sq.bx - 6);
+    }
+    ctx.restore();
+    ctx.canvas.xTicks = xt; ctx.canvas.yTicks = yt.slice().reverse();
+  }
+  // The reference constellation the tones sit on (comm.ConstellationDiagram's reference points): of the unit-power
+  // BPSK, QPSK and square 16/64/256-QAM, the lowest order whose nearest point lies, on the weighted RMS, within a
+  // quarter of its spacing of every [I, Q, weight] given; null when none does (a noisy cloud names no reference).
+  function iqReference(pts) {
+    let W = 0;
+    for (const p of pts) W += p[2];
+    if (!W) return null;
+    const square = (m) => { const k = Math.sqrt(m), s = Math.sqrt((2 * (m - 1)) / 3), a = [];
+      for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) a.push([(2 * i - k + 1) / s, (2 * j - k + 1) / s]);
+      return { pts: a, d: 2 / s }; };
+    const sets = [{ pts: [[-1, 0], [1, 0]], d: 2 }, square(4), square(16), square(64), square(256)];
+    for (const ref of sets) {
+      let e = 0;
+      for (const [i, q, w] of pts) {
+        let best = Infinity;
+        for (const [a, b] of ref.pts) best = Math.min(best, (i - a) ** 2 + (q - b) ** 2);
+        e += w * best;
+      }
+      if (Math.sqrt(e / W) <= ref.d / 4) return ref.pts;
+    }
+    return null;
+  }
+  function iqMarks(ctx, sq, ref) {   // the reference points, MATLAB's referenceMarker (+) in its referenceColor
+    if (!ref) return;
+    const r = sq.side >= 160 ? 5 : 3;
+    ctx.save(); ctx.strokeStyle = MATLAB.constellation.referenceColor; ctx.lineWidth = 1; ctx.beginPath();
+    for (const [i, q] of ref) {
+      const [x, y] = sq.toPx(i, q);
+      ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+    }
+    ctx.stroke(); ctx.restore();
+    ctx.canvas.reference = ref.length;
   }
 
   function constellation(canvas, p, view = FULL) {   // comm.ConstellationDiagram's axes limits, the first line colour
@@ -348,14 +458,29 @@ const Plots = (() => {
     frame(ctx, w, h, 0, 0, w, h);
     const sq = iqSquare(canvas, w, h, view);
     iqAxes(ctx, sq);
+    canvas.reference = 0;
     if (!p) return;
-    const r = w < 160 ? 1 : 1.5 * Math.min(3, Math.sqrt(1 / (view.x1 - view.x0)));
+    // a visible point at any size: 2 px on a glance at the least, larger the fewer the points (visitor review 4). The
+    // count is of the places the points fall (cells of 1/64 of the square), not of the points: a training field's
+    // tones (two clusters of 104 points) sized by 104 drew as two 2-px dots on a glance.
+    const cells = new Set();
+    for (let i = 0; i + 1 < p.length; i += 2) {
+      const [x, y] = sq.toPx(p[i], p[i + 1]);
+      cells.add(`${Math.round((x - sq.bx) * 64 / sq.side)},${Math.round((y - sq.by) * 64 / sq.side)}`);
+    }
+    const n = Math.max(1, cells.size), glance = sq.side < 160;   // a glance (~60 px): up to 1/20 of its side, 3 px at least
+    const r = Math.max(glance ? 1.5 : 1.5 * Math.min(3, Math.sqrt(1 / (view.x1 - view.x0))),
+      Math.min(sq.side / (8 * Math.sqrt(n)), sq.side / (glance ? 20 : 32)));
     clipTo(ctx, sq.bx, sq.by, sq.side, sq.side);
     ctx.fillStyle = MATLAB.plot.order[0]; ctx.globalAlpha = 0.6;
+    const pts = [];
     for (let i = 0; i + 1 < p.length; i += 2) {
       const [x, y] = sq.toPx(p[i], p[i + 1]);
       ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      pts.push([p[i], p[i + 1], 1]);
     }
+    ctx.globalAlpha = 1;
+    iqMarks(ctx, sq, iqReference(pts));
     ctx.restore();
     badge(ctx, sq.bx, sq.by, sq.side, view);
   }
@@ -364,6 +489,18 @@ const Plots = (() => {
   // MATLAB's default colormap on the square root of the share of the largest value; a rarely hit cell is drawn
   // faint (its opacity rises with the same root), so stray hits never read as boldly as the dense core.
   function cells(ctx, rows, cols, value, x, y, pw, ph, view = FULL, smooth = false) {
+    // a grid finer than the pixels it lands on is binned first, k x k cells summed into one: drawn unsmoothed, a
+    // down-scale drops whole cells, and RX-PHY's 16-point constellation (128 x 128 cells on a 60 px glance) drew as
+    // an empty square with its crosshair (visitor review 3). The source window is then counted in binned cells.
+    const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    const k = smooth ? 1 : Math.max(1, Math.ceil(Math.max(((view.x1 - view.x0) * cols) / (pw * dpr),
+      ((view.y1 - view.y0) * rows) / (ph * dpr)) - 1e-9));
+    const sx = (view.x0 * cols) / k, sy = ((1 - view.y1) * rows) / k, sw = ((view.x1 - view.x0) * cols) / k, sh = ((view.y1 - view.y0) * rows) / k;
+    if (k > 1) {
+      const R = Math.ceil(rows / k), C = Math.ceil(cols / k), sum = new Float64Array(R * C);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const v = value(r, c); if (v) sum[Math.floor(r / k) * C + Math.floor(c / k)] += v; }
+      [rows, cols, value] = [R, C, (r, c) => sum[r * C + c]];
+    }
     let top = 0;
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) top = Math.max(top, value(r, c));
     if (!top) return;
@@ -378,8 +515,7 @@ const Plots = (() => {
     off.width = cols; off.height = rows;
     off.getContext("2d").putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = smooth;
-    ctx.drawImage(off, view.x0 * cols, (1 - view.y1) * rows, (view.x1 - view.x0) * cols, (view.y1 - view.y0) * rows,
-      x, y, pw, ph);
+    ctx.drawImage(off, sx, sy, sw, sh, x, y, pw, ph);
   }
 
   // MATLAB's persistence spectrum (pspectrum 'persistence'): v = {data: levels x nfft percentages, row 0 the lowest
@@ -397,29 +533,41 @@ const Plots = (() => {
     cells(ctx, levels, cols, (r, c) => v.data[(levels - 1 - r) * cols + c], L, T, pw, ph, view, !!opt.large);
     badge(ctx, L, T, pw, view);
     if (!axes) return;
-    const lo = part(v.lo, v.hi, view.y0), hi = part(v.lo, v.hi, view.y1), ticks = yTicks(lo, hi);
+    const lo = part(v.lo, v.hi, view.y0), hi = part(v.lo, v.hi, view.y1);
+    yAxis(ctx, yTicks(lo, hi), lo, hi, L, T, pw, ph);
     ctx.fillStyle = FIG.axis;
-    for (let i = 0; i <= 4; i++) {
-      const y = T + (ph * i) / 4;
-      gridLine(ctx, L, y, L + pw, y);
-      ctx.fillText(ticks[i], 2, y + 4);
-    }
     xAxis(ctx, xaxis, view, L, pw, h);
   }
 
   // The constellation as a 2-D histogram: v = {data: grid x grid (row 0 the top), grid, limit}; the axes and the
-  // grid lines of the point view, so the two modes read alike.
+  // grid lines of the point view, so the two modes read alike. Each occupied cell is drawn at its place, its colour
+  // and opacity by its count (cells' scale), at a visible least size: a cell's own size when the cloud is dense,
+  // larger the fewer cells are occupied (visitor review 4: at high SNR the 1664 tones of RX-PHY fill 16 of 128 x 128
+  // cells, and drawn one cell each they inked 1.3 % of the glance). The reference points are marked over them.
   function density(canvas, v, view = FULL) {
     const [ctx, w, h] = fit(canvas);
     frame(ctx, w, h, 0, 0, w, h);
     const sq = iqSquare(canvas, w, h, view);
-    if (v) {     // the grid spans +-limit; at full view that is the axes' +-A square
-      const A = MATLAB.constellation.axesLimits[1], f = (q) => (q + A) / (2 * A);
-      const g = { x0: f(part(-A, A, view.x0) * A / v.limit), x1: f(part(-A, A, view.x1) * A / v.limit),
-                  y0: f(part(-A, A, view.y0) * A / v.limit), y1: f(part(-A, A, view.y1) * A / v.limit) };
-      cells(ctx, v.grid, v.grid, (r, c) => v.data[r * v.grid + c], sq.bx, sq.by, sq.side, sq.side, g);
-    }
     iqAxes(ctx, sq);
+    canvas.reference = 0;
+    if (v) {
+      const G = v.grid, step = (2 * v.limit) / G, on = [];
+      let top = 0;
+      for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
+        const n = v.data[r * G + c];
+        if (n) { on.push([-v.limit + (c + 0.5) * step, v.limit - (r + 0.5) * step, n]); top = Math.max(top, n); }
+      }
+      const cell = (step / (sq.ix1 - sq.ix0)) * sq.side;
+      const m = Math.max(cell, 2, Math.min(sq.side / (4 * Math.sqrt(on.length || 1)), sq.side / 16));
+      clipTo(ctx, sq.bx, sq.by, sq.side, sq.side);
+      for (const [i, q, n] of on.sort((a, b) => a[2] - b[2])) {   // the densest drawn last, on top
+        const [x, y] = sq.toPx(i, q), t = Math.sqrt(n / top), [R, G2, B] = heat(t);
+        ctx.fillStyle = `rgba(${R},${G2},${B},${Math.round(250 + 750 * t) / 1000})`;   // a colour's alpha, no shown number
+        ctx.fillRect(x - m / 2, y - m / 2, m, m);
+      }
+      iqMarks(ctx, sq, iqReference(on));
+      ctx.restore();
+    }
     badge(ctx, sq.bx, sq.by, sq.side, view);
   }
 
@@ -536,35 +684,63 @@ const Plots = (() => {
     if (v === "disagrees") return `disagrees${who}` + (band ? ` (${t === 0 ? "not exact" : `outside ${band}`})` : "");
     return r.why ? `${VERDICT_WORDS[v]}: ${r.why}` : VERDICT_WORDS[v];
   }
-  function estimateRows(el, rows) {
+  // A row may say a cell in its own words (``words``: {value, reference, difference, verdict}): an outcome reads as
+  // words, never as a code and a difference of codes; "" leaves the cell empty, and a column every row leaves empty is
+  // not drawn. ``note``: one line under the table (what holds for every row, said once).
+  function estimateRows(el, rows, note) {
     const t = document.createElement("table"), cell = (tr, tag, text) => {
       const c = document.createElement(tag); c.textContent = text; tr.append(c); return c;
     };
+    const keys = ["name", "value", "reference", "difference", "verdict"];
+    const cells = rows.map((r) => {
+      const u = r.unit || "", v = verdictOf(r), w = r.words || {};
+      const said = r.labels || {}, [val, ref, diff] = row(r.value, r.reference, u);   // a declared label in its code's place
+      // a difference is only for numbers: a value or reference said in words has none (visitor review 5)
+      const out = { name: r.name, value: said.value || val, reference: said.reference || ref,
+        difference: said.value || said.reference ? "—" : diff, verdict: verdictText(r, v) };
+      const code = { value: said.value ? val : "", reference: said.reference ? ref : "" };   // the code behind its words
+      for (const k of keys) if (typeof w[k] === "string") { out[k] = w[k]; code[k] = ""; }
+      if (typeof w.value === "string" || typeof w.reference === "string") out.difference = w.difference ?? "";
+      return [r, v, out, code];
+    });
+    const shown = keys.filter((k) => k === "name" || cells.some(([, , o]) => o[k] !== ""));
     const head = document.createElement("tr");
-    ["name", "value", "reference", "difference", "verdict"].forEach((k) => cell(head, "th", k));
+    shown.forEach((k) => { cell(head, "th", k).className = "est-" + k; });   // a cell names its column (style.css)
     t.append(head);
-    for (const r of rows) {
-      const tr = document.createElement("tr"), u = r.unit || "", v = verdictOf(r);
-      const said = r.labels || {}, [val, ref, diff] = row(r.value, r.reference, u);   // a declared label beside its code
-      cell(tr, "td", r.name);
-      [[val, said.value], [ref, said.reference], [diff]].forEach(([x, l]) => cell(tr, "td", l ? `${x} (${l})` : x));
-      const c = cell(tr, "td", verdictText(r, v));
-      c.dataset.verdict = v;
-      const tol = typeof r.tolerance === "number" ? `tolerance ${r.tolerance === 0 ? "0 (exact)" : "±" + qty(r.tolerance, u)}` : "";
-      c.title = r.why || tol;
+    for (const [r, v, out, code] of cells) {
+      const tr = document.createElement("tr");
+      for (const k of shown) {
+        const c = cell(tr, "td", out[k]);                    // the words, never the bare code (visitor review 4)
+        c.className = "est-" + k;
+        if (code[k]) c.title = `code ${code[k]}`;
+        if (k === "value" || k === "reference" || k === "difference") {   // a sentence wraps; a number and its unit never
+          if (!/^[-+±~≈]?\d/.test(c.textContent) && c.textContent.includes(" ")) c.classList.add("say");
+          continue;
+        }
+        if (k !== "verdict") continue;
+        c.dataset.verdict = v;
+        const tol = typeof r.tolerance === "number" ? `tolerance ${r.tolerance === 0 ? "0 (exact)" : "±" + qty(r.tolerance, r.unit || "")}` : "";
+        c.title = r.why || tol;
+      }
       t.append(tr);
     }
     el.classList.add("rows");
-    el.replaceChildren(t);
+    const parts = [t];
+    if (note) { const n = document.createElement("p"); n.className = "est-note"; n.textContent = note; parts.push(n); }
+    el.replaceChildren(...parts);
   }
 
   function estimates(el, e) {
-    if (e && Array.isArray(e.rows)) return estimateRows(el, e.rows);
-    const why = e && e.stage_failed ? `failed at ${e.stage_failed}` : "";   // nothing measured: say where it stopped
-    const fmt = (v, d, u) => num(v, d, u, why);
-    const items = e ? [["format", e.format || "-"], ["CFO", fmt(e.cfo_hz == null ? null : e.cfo_hz / 1e3, 2, "kHz")],
-      ["SNR (est.)", fmt(e.snr_db, 1, "dB")], ["L-SIG rate", e.lsig_mbps ? `${e.lsig_mbps} Mb/s` : "-"],
-      ["L-SIG length", e.lsig_length ?? "-"], ["failed stage", e.stage_failed || "none"]] : [];
+    if (e && Array.isArray(e.rows)) return estimateRows(el, e.rows, e.note);
+    // a missing number reads "—" with its reason, by the one formatter: where the receiver stopped when it stopped,
+    // else the quantity's own absence (visitor review 4: "SNR (est.) —" said nothing)
+    const failed = e && e.stage_failed ? `failed at ${e.stage_failed}` : "";
+    const fmt = (v, d, u, own) => num(v, d, u, failed || own), lsig = failed || "no L-SIG decoded in this packet";
+    const items = e ? [["format", e.format || absent(failed || "no format detected")],
+      ["CFO", fmt(e.cfo_hz == null ? null : e.cfo_hz / 1e3, 2, "kHz", "no CFO estimate in this packet")],
+      ["SNR (est.)", fmt(e.snr_db, 1, "dB", "no noise measured in this packet")],
+      ["L-SIG rate", qty(e.lsig_mbps || null, "Mb/s", lsig)], ["L-SIG length", qty(e.lsig_length, "", lsig)],
+      ["failed stage", e.stage_failed || "none"]] : [];
     el.replaceChildren(...items.map(([k, v]) => {
       const d = document.createElement("div");
       d.innerHTML = "<span></span><b></b>";
@@ -575,5 +751,5 @@ const Plots = (() => {
 
   return { num, sig, qty, row, verdictOf, verdictText, fit: keep(fit), line: keep(line), waterfall: keep(waterfall), persistence: keep(persistence),
     constellation: keep(constellation), density: keep(density), grid: keep(grid), segments: keep(segments),
-    raster: keep(raster), hex, estimates, keep, COLORS, PARULA };
+    raster: keep(raster), hex, estimates, keep, COLORS, colorName, PARULA, niceTicks, xTicks, yTicks, cells };
 })();

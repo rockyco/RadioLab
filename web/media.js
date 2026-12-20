@@ -168,13 +168,14 @@ const Media = (() => {
   // sent, or for a received frame how far its rebuild got and which picture is on screen; then the server's ``say``.
   function caption(v) {
     const head = `Frame ${v.frame + 1} of ${v.frames || 1}${v.run ? ` · run ${v.run}` : ""}`;
-    if (!v.fragments) return `${head}: ${v.say || ""}`;
+    if (!v.fragments) return `${v.label ? `${v.label}. ` : ""}${head}: ${v.say || ""}`;   // a passthrough's label
     const n = v.fragments.length, j = arrived(v), lost = lostOf(v), pic = v._shown;
     const state = j < n ? `rebuilding frame ${v.frame + 1}: ${j} of ${n} fragments` + (lost ? `, ${lost} lost` : "")
       : lost ? `ended with ${lost} of ${n} fragments lost` : `all ${n} fragments in`;
     const on = pic && pic !== v ? `; the picture is frame ${pic.frame + 1} of run ${pic.run}, the last that arrived whole`
       : !pic && j === n && lost ? "; no frame has arrived whole yet" : "";
-    return `${head}: ${state}${on}. The frame ${v.say || ""}`;
+    // a reproduction's label first (check (a), reproduces {of: X}): "equals X (decoded)", or the difference flagged
+    return `${v.label ? `${v.label}. ` : ""}${head}: ${state}${on}. The frame ${v.say || ""}`;
   }
 
   return { encode, draw: Plots.keep(draw), caption, follow, grab, preview, isLive, setLive, received };

@@ -22,7 +22,7 @@ const Zoom = (() => {
   const MAX = 64;                         // the deepest zoom: 1/64 of the full extent
   // which axes a panel zooms: the spectra along frequency (Shift: power), the waterfall along frequency only (its rows
   // are time history), the I/Q plane in both at once (it stays square)
-  const AXES = { spectrum: "x", correlation: "x", envelope: "x", persistence: "x", waterfall: "x", constellation: "xy" };
+  const AXES = { spectrum: "x", correlation: "x", decision: "x", envelope: "x", persistence: "x", waterfall: "x", constellation: "xy" };
   const views = new Map();
   let changed = () => {};
 

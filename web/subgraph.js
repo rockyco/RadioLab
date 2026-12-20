@@ -14,7 +14,11 @@ function capturePointer(el, id) { try { el.setPointerCapture(id); } catch (_) { 
 const Sub = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const PER_ROW = 7, COLW = 178, NODEW = 162, NODEH = 108, ROWH = 150, TOP = 14, BAND = "control", LAYER_HEAD = 26;
-  const MINI = { x: 8, y: 62, w: 146, h: 38 };   // each stage's live mini-plot, as each block of the chain has one
+  const MINI = { x: 8, y: 62, w: 146, h: 38 };
+  // the smallest scale a stage is drawn at (its 10 px text at 9 px): a narrow frame wraps the stages into fewer
+  // columns, never shrinks them to unreadable text; columns = min(PER_ROW, the stages, what the frame holds at MIN_K)
+  const MIN_K = 0.9;
+  const perRow = (count, frame) => Math.max(1, Math.min(PER_ROW, count, Math.floor((frame / MIN_K - 8) / COLW)));   // each stage's live mini-plot, as each block of the chain has one
   let minis = {}, rtlMinis = {};
   let G = null, pos = {}, view = { x: 0, y: 0, k: 1 }, onPick = () => {}, picked = null, traced = new Set();
   let coded = null;          // the stage whose code card is open: the card sits beside that stage and follows it
@@ -28,36 +32,37 @@ const Sub = (() => {
     return e;
   };
 
-  function layout(g) {  // receive order wrapped at PER_ROW; the control band under the rows
-    if (g.layers && g.layers.length) return layered(g);
-    const p = {}, main = g.nodes.filter((n) => n.id !== BAND);
-    main.forEach((n, i) => { p[n.id] = { x: 8 + (i % PER_ROW) * COLW, y: TOP + Math.floor(i / PER_ROW) * ROWH }; });
-    const rows = Math.ceil(main.length / PER_ROW), bandY = TOP + rows * ROWH + 10;
-    if (g.nodes.some((n) => n.id === BAND)) p[BAND] = { x: 8 + ((PER_ROW - 1) * COLW) / 2, y: bandY };
-    return { pos: p, width: 8 + PER_ROW * COLW, height: bandY + NODEH + 12 };
+  function layout(g, frame) {  // receive order wrapped at perRow; the control band, when there is one, under the rows
+    if (g.layers && g.layers.length) return layered(g, frame);
+    const p = {}, main = g.nodes.filter((n) => n.id !== BAND), cols = perRow(main.length, frame);
+    main.forEach((n, i) => { p[n.id] = { x: 8 + (i % cols) * COLW, y: TOP + Math.floor(i / cols) * ROWH }; });
+    const rows = Math.ceil(main.length / cols), bandY = TOP + rows * ROWH + 10, band = g.nodes.some((n) => n.id === BAND);
+    if (band) p[BAND] = { x: 8 + ((cols - 1) * COLW) / 2, y: bandY };
+    return { pos: p, width: 8 + cols * COLW, height: band ? bandY + NODEH + 12 : TOP + (rows - 1) * ROWH + NODEH + 12 };
   }
 
   // one band per layer, in g.layers order: its stages in graph order, wrapped at PER_ROW inside the band, under a
   // labelled rectangle (n.layer names the band)
-  function layered(g) {
-    const p = {}, bands = [];
+  function layered(g, frame) {
+    const p = {}, bands = [], widest = Math.max(1, ...g.layers.map((L) => g.nodes.filter((n) => n.layer === L.id).length));
+    const cols = perRow(widest, frame);
     let y = TOP;
     for (const L of g.layers) {
-      const mine = g.nodes.filter((n) => n.layer === L.id), rows = Math.max(1, Math.ceil(mine.length / PER_ROW));
-      mine.forEach((n, i) => { p[n.id] = { x: 8 + (i % PER_ROW) * COLW, y: y + LAYER_HEAD + Math.floor(i / PER_ROW) * ROWH }; });
+      const mine = g.nodes.filter((n) => n.layer === L.id), rows = Math.max(1, Math.ceil(mine.length / cols));
+      mine.forEach((n, i) => { p[n.id] = { x: 8 + (i % cols) * COLW, y: y + LAYER_HEAD + Math.floor(i / cols) * ROWH }; });
       const h = LAYER_HEAD + (rows - 1) * ROWH + NODEH + 10;
       bands.push({ id: L.id, label: L.label, y, h });
       y += h + 14;
     }
-    return { pos: p, bands, width: 8 + PER_ROW * COLW, height: y };
+    return { pos: p, bands, width: 8 + cols * COLW, height: y };
   }
 
-  function drawBands(bands, world) {
+  function drawBands(bands, world, width) {
     const layer = el("g", { id: "sub-layers" }, world);
     for (const b of bands) {
       const g = el("g", { class: "sub-layer" }, layer);
       g.dataset.layer = b.id;
-      el("rect", { x: 0, y: b.y, width: 8 + PER_ROW * COLW - 8, height: b.h, rx: 8 }, g);
+      el("rect", { x: 0, y: b.y, width: width - 8, height: b.h, rx: 8 }, g);
       el("text", { x: 10, y: b.y + 16, class: "sub-layer-label" }, g).textContent = b.label;
     }
   }
@@ -288,17 +293,19 @@ const Sub = (() => {
     const defs = el("defs", {}, svg);
     const m = el("marker", { id: "sub-arrow", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" }, defs);
     el("path", { d: "M0,0 L8,4 L0,8 z", class: "sub-arrowhead" }, m);
-    const L = layout(G), world = el("g", { id: "sub-world" }, svg);
+    const L = layout(G, svg.getBoundingClientRect().width || 8 + PER_ROW * COLW), world = el("g", { id: "sub-world" }, svg);
     for (const [k, v] of Object.entries(L.pos)) pos[k] ||= v;
-    if (L.bands) drawBands(L.bands, world);
+    if (L.bands) drawBands(L.bands, world, L.width);
     el("g", { id: "sub-edges" }, world);
     const nodes = el("g", {}, world);
     G.nodes.forEach((n) => node(n, nodes));
     document.querySelectorAll(".sub-node").forEach((g) => drawMini(g));
     drawEdges();
-    if (!view.fitted) {   // the frame as tall as the graph at the width's scale (220-500 px): no empty band below it
+    if (!view.fitted) {   // the frame as tall as the graph at the width's scale: no empty band below it; a tall graph
+      // (a phone's wrapped rows) up to most of the screen before it scales down
       const k = Math.min(1.4, svg.getBoundingClientRect().width / L.width);
-      svg.style.height = Math.round(Math.min(500, Math.max(220, L.height * k + 8))) + "px";
+      const top = Math.max(500, Math.round(0.85 * window.innerHeight));
+      svg.style.height = Math.round(Math.min(top, Math.max(120, L.height * k + 8))) + "px";
       view = { x: 0, y: 0, k: Math.min(k, svg.getBoundingClientRect().height / L.height), fitted: true };
     }
     apply();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 AlgoSilicon Ltd
 // Radio Lab Code tab: the Python a block or an RX stage runs (/api/source), read-only, from the public models only.
-// A block's listing shows inside its node (graph.js), a stage's in a card beside it (subgraph.js). Highlighting is a small tokenizer: every token is escaped
+// A block's listing shows in one card under the graph (graph.js), a stage's in a card beside it (subgraph.js). Highlighting is a small tokenizer: every token is escaped
 // before it is wrapped, so the page never inserts the code as HTML.
 "use strict";
 

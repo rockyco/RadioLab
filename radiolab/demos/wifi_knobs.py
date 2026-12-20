@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from ..models.wifi import configs, tx_model
 from ..models.wifi.channel import FS
+from ..flow import analyzer
 from ..views import compute
 from . import wifi_stages
 from .wifi import KIND, LABEL, MACS, MEDIA_SOURCES, PATTERNS, PRBS, PRBS_SEED_MAX, SOURCES
@@ -30,8 +31,7 @@ DEFAULTS = {"source": {"data": "random", "media": "test card", "pattern": "0x55"
             "tx": {"format": "HT-MF", "mcs": 3, "coding": "BCC", "length": 100, "packets": 12, "gap": 400},
             "channel": {"snr_db": 25.0, "cfo_hz": 30e3, "delay_spread_ns": 50.0, "seed": 1},
             "rx": {"backend": "math", **wifi_stages.DEFAULTS},
-            "views": {"nfft": 64, "depth": 96, "averaging": 1, "average": "running", "forgetting": 0.9,
-                      "trace": "normal", "wf_averaging": 1, "constellation": "density"}}
+            "views": {**analyzer.DEFAULTS, "constellation": "density"}}
 RTL_FIXED = ("the RTL build fixes this setting; the model run beside the RTL stays at the default, so model vs RTL "
              "compares the same receiver")
 REFERENCE_FIXED = ("the open-source reference receiver has no stage settings; AlgoSilicon's receiver beside it runs at "
@@ -169,31 +169,11 @@ def spec(values: dict, backends: list[str], offer: dict | None = None, locked: s
                     _enum("delay_spread_ns", "multipath (RMS)", DELAY_SPREADS_NS, ch["delay_spread_ns"], unit="ns"),
                     _num("seed", "seed", "int", 0, 2 ** 31 - 1, 1, ch["seed"])],
         "rx": [_enum("backend", "backend", backends, values["rx"]["backend"]), *stage_knobs(values["rx"])],
-        "views": [_enum("nfft", "FFT size", (64, 128, 256, 512), vw["nfft"]),
-                  _enum("depth", "waterfall depth", (16, 32, 64, 96, 128), vw["depth"], unit="rows"),
-                  _enum("trace", "spectrum trace", compute.TRACES, vw["trace"]),
-                  _enum("average", "averaging method", compute.AVERAGES, vw["average"]),
-                  _num("averaging", "averaging", "int", 1, 16, 1, vw["averaging"], "packets"),
-                  _num("forgetting", "forgetting factor", "float", 0.5, 0.99, 0.01, vw["forgetting"]),
-                  _num("wf_averaging", "waterfall averaging", "int", 1, 8, 1, vw["wf_averaging"], "rows"),
+        "views": [*analyzer.knobs(vw),
                   _enum("constellation", "constellation", compute.CONSTELLATION_MODES, vw["constellation"])],
     }
     vk = {k["name"]: k for k in out["views"]}          # by name: an index drifts when a knob is added
-    shapes = {"nfft": ("spectrum", "waterfall", "persistence"), "depth": ("waterfall",), "trace": ("spectrum",),
-              "average": ("spectrum",), "averaging": ("spectrum",), "forgetting": ("spectrum",),
-              "wf_averaging": ("waterfall",), "constellation": ("constellation",)}     # the views each view setting shapes
-    assert set(shapes) == set(vk), sorted(set(shapes) ^ set(vk))
-    for name, views in shapes.items():
-        vk[name]["views"] = list(views)
-    vk["averaging"]["note"] = "the running average's length (MATLAB's SpectralAverages)"
-    vk["forgetting"]["note"] = "the exponential average's weight on the past (MATLAB's ForgettingFactor)"
-    # each acts under its own method only, and on the plain trace: a max/min hold keeps the extremes since the settings
-    # last changed, which an average's length or weight barely moves
-    vk["average"]["effect_when"] = {"views/trace": "normal"}
-    vk["averaging"]["effect_when"] = {"views/trace": "normal", "views/average": "running"}
-    vk["forgetting"]["effect_when"] = {"views/trace": "normal", "views/average": "exponential"}
-    vk["averaging"]["memory"] = "count"                 # how long each average takes to settle, in packets
-    vk["forgetting"]["memory"] = "forgetting"
+    vk["constellation"]["views"] = ["constellation"]   # the analyzer's knobs name the views they shape
     # density draws every symbol as points until they outnumber compute.SCATTER_POINTS (compute.Density.scatter), so
     # below that it shows what points shows: its effect needs one packet past it, the shortest PSDU length that gives
     # it at this format and MCS (BCC: N_SYM = ceil((16 + 8 L + 6) / N_DBPS), N_SD = N_CBPS / N_BPSC data tones a symbol)
@@ -201,10 +181,7 @@ def spec(values: dict, backends: list[str], offer: dict | None = None, locked: s
     tones = lambda n: -(-(16 + 8 * n + 6) // ndbps) * (ncbps // nbpsc)
     vk["constellation"]["effect_when"] = {"tx/length": next((n for n in configs.LENGTHS if tones(n) > compute.SCATTER_POINTS),
                                                             max(configs.LENGTHS))}
-    out["views"][2]["note"] = ("max and min hold the averaged trace since the settings last changed "
-                               "(MATLAB's MaxHoldTrace, MinHoldTrace)")
-    out["views"][6]["note"] = "each row the running average of the last rows, in linear power: steadier, less sharp in time"
-    out["views"][7]["note"] = "density: every symbol since the settings last changed, a 2-D histogram; points: the latest packet's"
+    vk["constellation"]["note"] = "density: every symbol since the settings last changed, a 2-D histogram; points: the latest packet's"
     out["channel"][2]["note"] = "illustrative exponential profiles at these RMS spreads, 0 = flat (a demo choice)"
     # an impairment with a neutral value carries an on/off switch: off sends ``off``, on brings back ``on``
     # (the browser restores the value it had before it was switched off, when it knows it)

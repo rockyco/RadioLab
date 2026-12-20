@@ -5,14 +5,17 @@
 // hosted tier allows it, as it refuses an arbitrary chain). The list shows the running preset; the default chain
 // shows as the preset that is the default chain itself (the listing's "default" mark: the start of the server, or
 // Default chain applied); "custom" once the chain is the user's own (an edit pending on the graph, or another chain
-// applied from the editor). Text by textContent only.
+// applied from the editor). Text by textContent only. A profile with no chain editor (one fixed graph, its presets are
+// named settings: flow/setting_presets.py) gets the same list in a bar of its own (#preset-bar, standalone()), so a
+// visitor reaches the presets wherever the editor is not offered.
 const ChainPresets = (() => {
   const $ = (s) => document.querySelector(s);
   const CUSTOM = "";
   const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === "object"
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
   const same = (a, b) => ["blocks", "edges"].every((k) => JSON.stringify(canon(a[k])) === JSON.stringify(canon(b[k])));
-  let list = null, asked = false, busy = false;
+  let list = null, asked = false, busy = false, alone = false, running = null;   // running: the server's (alone only)
+  const say = () => $(alone ? "#ps-msg" : "#ge-msg");
 
   function option(value, text, title) {
     const o = document.createElement("option");
@@ -25,12 +28,15 @@ const ChainPresets = (() => {
     asked = true;
     try {
       const r = await fetch(api("api/chain/presets"), { cache: "no-store" });
-      list = r.ok ? ((await r.json()).presets || []) : [];
+      const j = r.ok ? await r.json() : {};
+      list = j.presets || []; running = j.running || null;
     } catch (e) { list = []; }
-    const custom = option(CUSTOM, "custom", "a chain of your own: not one of the presets");
+    const custom = option(CUSTOM, "custom", alone ? "settings of your own: not one of the presets"
+      : "a chain of your own: not one of the presets");
     custom.hidden = true;
     $("#ge-preset").replaceChildren(custom, ...list.map((p) => option(p.name, p.title, p.description)));
     $("#ge-preset-box").hidden = !list.length;
+    if (alone) $("#preset-bar").hidden = !list.length;
     sync();
   }
 
@@ -41,12 +47,13 @@ const ChainPresets = (() => {
     if (!list) return;
     const CE = typeof ChainEdit !== "undefined" ? ChainEdit : null;
     const dflt = list.find((x) => x.default);
-    const name = (CE && CE.preset()) || (dflt && isDefault(CE) ? dflt.name : CUSTOM);
+    const name = alone ? running || CUSTOM : (CE && CE.preset()) || (dflt && isDefault(CE) ? dflt.name : CUSTOM);
     sel.value = list.some((p) => p.name === name) ? name : CUSTOM;
     const p = list.find((x) => x.name === sel.value);
-    sel.title = p ? p.description : "a chain of your own: pick a preset to run it";
+    sel.title = p ? p.description : alone ? "settings of your own: pick a preset to run it"
+      : "a chain of your own: pick a preset to run it";
     sel.disabled = busy;
-    const m = $("#ge-msg");   // the bar names a preset only while the list shows that one
+    const m = say();   // the bar names a preset only while the list shows that one
     if (!busy && m && m.textContent.startsWith("preset: ") && !(p && m.textContent.startsWith(`preset: ${p.title}`)))
       m.textContent = "";
   }
@@ -58,7 +65,7 @@ const ChainPresets = (() => {
   }
 
   async function pick(name) {
-    const m = $("#ge-msg");
+    const m = say();
     busy = true; sync();
     m.textContent = "running the preset ..."; m.classList.remove("err");
     const r = await ChainEdit.applyPreset(name);
@@ -77,6 +84,18 @@ const ChainPresets = (() => {
     sel.addEventListener("change", () => { if (sel.value !== CUSTOM) pick(sel.value); });
   }
 
+  function standalone(on) {   // the session header's chain_edit false: the list in a bar of its own, outside the editor's
+    if (!on) return;
+    if (alone) { if (!busy) load(); return; }   // each session header: the running values may be another preset now
+    alone = true;
+    const m = document.createElement("span");
+    m.id = "ps-msg"; m.className = "ge-msg";
+    $("#ge-preset-box").title = "named settings: picking one runs it from the start values";
+    $("#ge-preset").title = "named settings: picking one runs it from the start values";
+    $("#preset-bar").replaceChildren($("#ge-preset-box"), m);
+    sync();
+  }
+
   init();
-  return { load, sync, pick, list: () => (list ? list.map((p) => ({ ...p })) : null) };
+  return { load, sync, standalone, pick, list: () => (list ? list.map((p) => ({ ...p })) : null) };
 })();

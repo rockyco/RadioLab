@@ -25,7 +25,7 @@ from ..flow.registry import Kind, Registry
 from . import wifi as W
 from . import wifi_channel_blocks as CB
 from .wifi_knobs import CFO_MAX_HZ, DELAY_SPREADS_NS
-from .wifi_live import TITLES, VIEWS
+from .wifi_live import DECLARES, TITLES, VIEWS
 
 CHAINS = Path(__file__).with_name("chains")
 DEFAULT_CHAIN_PATH = CHAINS / "wifi_link.json"
@@ -55,12 +55,13 @@ def _num(name, typ, lo, hi):
 
 
 def _kind(name, inputs, outputs, fn, params=None, knobs=(), note="", title=None, views=None):
+    """A kind; its check-(a) declaration is the profile's (wifi_live.DECLARES), by the kind's name."""
     def make(block: str, p: dict) -> Block:
         backends = {n: W._rx(n) for n in W.RX_DECODERS} if fn is None else {"math": fn}   # rx: every decoder now
         return Block(block, list(inputs), list(outputs), backends, p)
     return Kind(name, title or TITLES.get(name, name), tuple(inputs), tuple(outputs), make, dict(params or {}),
                 tuple(knobs), tuple(VIEWS.get(name, []) if views is None else views),
-                name in ("rx", "mac_rx"), note)
+                name in ("rx", "mac_rx"), note, dict(DECLARES.get(name, {})))
 
 
 C64 = Port("in", "c64", W.RATE_HZ)

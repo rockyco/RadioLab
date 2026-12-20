@@ -375,6 +375,13 @@ const ChainEdit = (() => {
       if (r.backend && [...$("#backend").options].some((o) => o.value === r.backend)) $("#backend").value = r.backend;
       return ran(r, r.chain, r.preset);
     }
+    if (st === 200 && r.state === "ready") {   // a settings preset (flow/setting_presets.py): one fixed graph, its new
+      const names = r.backends || [];        // values run on a new session, so the stream reopens as for a backend switch
+      if (r.backend && [...$("#backend").options].some((o) => o.value === r.backend)) $("#backend").value = r.backend;
+      preset = r.preset || null;
+      connect(names.includes($("#backend").value) ? $("#backend").value : null);
+      return r;
+    }
     note(r.message || `preset: HTTP ${st}`, true);
     return r;
   }
@@ -432,6 +439,7 @@ const ChainEdit = (() => {
   // stream opens, so the first asks may come too early (tried again, 1 s to 8 s apart). A 200 without kinds is a
   // profile without a registry: no editor.
   async function kindsOnce(tries = 0) {
+    if (typeof S !== "undefined" && S.header && S.header.chain_edit === false) return;   // the header says: no editor
     let st = 0, r = {};
     try { [st, r] = await call("api/chain/kinds"); } catch (e) { st = 0; }
     if (st === 200) {

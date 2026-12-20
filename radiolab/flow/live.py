@@ -15,7 +15,8 @@ Hooks a profile defines:
     INSIDES                        the blocks that open into a stage graph (the profile serves /api/<block>/graph)
     BACKEND_BLOCK                  the block whose backend the page switches (math | rtl | board)
     CAPTURE_BLOCK                  the block a board's capture (spectrum, waterfall) is drawn on
-    LOOP_PARAM                     (block, param) the math loop moves by itself each run (not a setting)
+    LOOP_PARAM                     (block, param) the math loop moves by itself each run (not a setting); None: each
+                                   loop replays the run, under every backend
     SOURCE, CHAIN_EDIT, LOOP_PINS  the profile serves /api/source (the page's </>); the page may edit the running chain;
                                    a visitor's set of the loop knob pins the stream on it, paused (Play goes on from it)
     _compute(values, session, name) -> (graph, session)   a run recorded and processed at ``values``
@@ -70,6 +71,8 @@ from ..core import cancel as CX
 from ..core.jsonin import parse_json
 from ..views import compute, protocol
 from ..views.server import PACKET_S
+from . import copies as copy_check
+from .copies import copy_fault, copy_faults, upstream_of   # noqa: F401  check (a), 0d2: its home is copies
 from . import chain as CH
 from . import knobs as K
 from . import words as W
@@ -141,6 +144,7 @@ class Live:
     SOURCE = False                                  # the session header's "source": /api/source is served here
     CHAIN_EDIT = True                               # the session header's "chain_edit": the page may edit the chain
     LOOP_PINS = False                               # a set of LOOP_PARAM answers "hold": the stream pauses on it
+    INSIDE_REFRESH_S = 1.0                          # the open stage's views re-fetched at most this often (s)
     board_live = None                               # class default: a Live built for its knob logic alone has it
     REGISTRY = None
     REQUIRED_EXTRA: dict = {}
@@ -201,8 +205,8 @@ class Live:
         """{block: the hook that names it}: the blocks every chain of this profile must have (of their own kind)."""
         req = {b: "DEFAULTS" for b in self.DEFAULTS if b != "views"}
         req.update({b: "INSIDES" for b in self.INSIDES})
-        req.update({self.LOOP_PARAM[0]: "LOOP_PARAM", self.CAPTURE_BLOCK: "CAPTURE_BLOCK",
-                    self.BACKEND_BLOCK: "BACKEND_BLOCK"})
+        req.update({self.CAPTURE_BLOCK: "CAPTURE_BLOCK", self.BACKEND_BLOCK: "BACKEND_BLOCK",
+                    **({self.LOOP_PARAM[0]: "LOOP_PARAM"} if self.LOOP_PARAM else {})})
         req = {b: why for b, why in req.items() if b not in self.OPTIONAL}
         return {**req, **self.REQUIRED_EXTRA}
 
@@ -464,6 +468,18 @@ class Live:
     def header_extra(self, hdr: dict, backend: str) -> None:
         """Add the backend's own label or rates to the session header."""
 
+    def declared(self) -> dict:
+        """{block: {passthrough|reproduces: the blocks X it names}} (check (a), radiolab.flow.copies): from each chain
+        block's kind (Kind.declares); none for a profile without a registry."""
+        if self.REGISTRY is None or not self.chain:
+            return {}
+        return copy_check.declared_of(self.chain["blocks"],
+                                      lambda kind: getattr(self.REGISTRY.get(kind), "declares", None))
+
+    def upstream(self) -> dict:
+        """{block: every block upstream of it}, from the graph this session runs (check (a): any ancestor)."""
+        return upstream_of(self.graph.to_json())
+
     def coarse(self, backend: str) -> set:
         """The blocks this tier draws as coarse stages (the module docstring); none for a hand-written profile."""
         return set()
@@ -505,6 +521,7 @@ class Live:
                                                 for n in self.backends()},
                "throughput": {**{k: run[k] for k in ("packets", "wall_s")}, "packets_per_s": timed},
                "packet_s": PACKET_S,   # the stream's packet interval at Speed 1x (the page's caption and roll)
+               "inside_refresh_s": self.INSIDE_REFRESH_S,   # the open stage's re-fetch interval (inside.js)
                "stream": "replay" if self.recorded(backend) else "live",   # the status word: each backend's basis
                "source": self.SOURCE, "chain_edit": self.CHAIN_EDIT and self.REGISTRY is not None,
                "release": self.RELEASE_NOTES}
@@ -594,7 +611,7 @@ class Live:
         """The looping stream's next run. Under math the loop parameter moves on by one batch, so every run is new,
         never a repeat; several viewers share one advance a second. The next run is computed in the background while
         this one plays (``_run_ahead``), so the stream goes on from the last packet of one run to the first of the next
-        at the packet interval. Under other backends the run replays; under board the board's own stream continues,
+        at the packet interval. With no LOOP_PARAM, and under other backends, the run replays; under board the board's own stream continues,
         and a recorded board run, once ended, is not replayed (nothing more is sent: the browser was told it ended)."""
         bb = self.BACKEND_BLOCK
         if backend is None:
@@ -603,7 +620,7 @@ class Live:
         if backend == "board" and self.board and self.board_live is None:
             return ()
         with self.lock:
-            if (backend == "math" and self.session.backends[bb] == "math"
+            if (self.LOOP_PARAM and backend == "math" and self.session.backends[bb] == "math"
                     and time.monotonic() - self._advanced >= 1.0):
                 self._advanced = time.monotonic()
                 values, ahead = self.next_values(), self._ahead
@@ -622,7 +639,8 @@ class Live:
         takes it when the knobs are still those it was computed at (a knob change drops it). Its recording goes
         under a name the session on screen does not use."""
         bb = self.BACKEND_BLOCK
-        if self.values[bb]["backend"] != "math" or self.session.backends[bb] != "math":
+        if (not self.LOOP_PARAM or self.values[bb]["backend"] != "math"
+                or self.session.backends[bb] != "math"):     # no loop parameter: every loop replays this run
             return
         values = self.next_values()
         if self._ahead is not None and self._ahead["values"] == values:
@@ -683,9 +701,23 @@ class Live:
         if refused is not None:             # a switch the profile refused at these settings: its stated reason
             yield protocol.STATUS, {"state": "refused", "message": refused}, None
         coarse = self.coarse(session.backends[self.BACKEND_BLOCK])
+        declared, feeds, seen, last = self.declared(), self.upstream(), {}, {}
+        excuses = copy_check.excuses_of(declared)
+        targets = {x for rels in declared.values() for x in rels.get("reproduces", ())}
         for m in self.emit(session, views, state):
             if (m[1] or {}).get("block") not in coarse and self.sendable(m[0], m[1] or {}):
-                yield m
+                body = m[2] if len(m) > 2 else None
+                copied = copy_fault(seen, m[0], m[1], body, excuses, feeds)
+                if copied:                  # a copy is refused by name, never drawn as the block's own (0d2)
+                    yield m[0], {k: m[1][k] for k in ("block", "packet", "basis", "t") if k in m[1]} | {
+                        "withheld": copied}, None
+                    continue
+                b = (m[1] or {}).get("block")
+                if b in targets:
+                    copy_check.remember(last, m[0], m[1], body)
+                of = declared.get(b, {}).get("reproduces")
+                said = of and copy_check.reproduction(last, m[0], m[1], body, of, self._title)
+                yield (m[0], {**m[1], **said}, *m[2:]) if said else m
 
     def _board_messages(self, source=None):
         views = dict(self.values["views"])

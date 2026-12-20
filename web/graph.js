@@ -64,7 +64,7 @@ const Graph = (() => {
       if (dragged.has(b.name)) continue;
       slot[b.name] = { row: Math.floor(d[b.name] / per), col: d[b.name] % per, stack: k };
       const node = $(`#graphview .node[data-block="${b.name}"]`);
-      if (node && !node.classList.contains("coded")) node.style.width = w + "px";
+      if (node) node.style.width = w + "px";   // a node never widens: its code opens under the graph
       if (node) node.dataset.w = w + "px";
     }
     place();
@@ -144,7 +144,11 @@ const Graph = (() => {
         n.className = "node-note"; n.textContent = first.endsWith(".") ? first : first + "."; n.title = b.note;
         $("canvas.mini", node).after(n);
       }
-      if (spec.source) {   // the block's own Python, shown inside the node: only where the profile serves it
+      if (b.code_reason) {   // no published code: the node says why, never a button that fails (0d2)
+        const r = document.createElement("p");
+        r.className = "node-note code-reason"; r.textContent = `Code: ${b.code_reason}`;
+        $("header", node).after(r);
+      } else if (spec.source) {   // the block's own Python, shown inside the node: only where the profile serves it
         const c = document.createElement("button");
         c.type = "button"; c.className = "open code-toggle"; c.textContent = "</>";
         c.title = "show the Python this block runs (public model, read-only)";
@@ -180,30 +184,38 @@ const Graph = (() => {
     return true;
   }
 
+  // A block's code opens in one card under the graph, never inside its node: a node grown by its listing covered the
+  // next node and its buttons, and the listing was cut at the node's edge (visitor review 5, finding 2). The card
+  // names its block, scrolls with a visible scrollbar and closes by its own button or the block's </> again.
+  function card() {
+    let k = $("#graph-code");
+    if (!k) {
+      k = document.createElement("div");
+      k.id = "graph-code"; k.className = "graph-code"; k.hidden = true;
+      k.innerHTML = '<header><b></b><button type="button" class="open" aria-label="close the code">close</button></header>'
+        + '<div class="node-code" tabindex="0"></div>';
+      $("button", k).addEventListener("click", () => coded.forEach((n) => code(n, false)));
+      $("#graphview").after(k);
+    }
+    return k;
+  }
+
   function code(name, show) {
-    const node = $(`.node[data-block="${name}"]`);
-    if (!node) return;
-    let box = $(".node-code", node);
+    const node = $(`.node[data-block="${name}"]`), k = card(), toggle = node && $(".code-toggle", node);
     if (!show) {
       coded.delete(name);
-      if (box) box.remove();
-      node.classList.remove("coded"); node.style.width = node.dataset.w || node.style.width;
-      $(".code-toggle", node).setAttribute("aria-pressed", "false");
-      return edges();
+      if (toggle) toggle.setAttribute("aria-pressed", "false");
+      if (!coded.size) { k.hidden = true; $(".node-code", k).replaceChildren(); }
+      return;
     }
+    if (!node) return;
+    coded.forEach((n) => { if (n !== name) code(n, false); });   // one listing at a time
+    const fresh = !coded.has(name) || k.hidden;
     coded.add(name);
-    if (!box) {
-      box = document.createElement("div");
-      box.className = "node-code";
-      box.addEventListener("pointerdown", (e) => e.stopPropagation());   // select and scroll the code, no drag
-      node.append(box);
-      node.dataset.w = node.dataset.w || node.style.width;
-      node.style.width = Math.max(parseFloat(node.dataset.w), 560) + "px";
-      node.classList.add("coded");
-      $(".code-toggle", node).setAttribute("aria-pressed", "true");
-      Code.into(box, "block=" + encodeURIComponent(name)).then(() => edges());
-    }
-    edges();
+    if (toggle) toggle.setAttribute("aria-pressed", "true");
+    $("header b", k).textContent = `${$("header b", node).title || name}: Python (read-only)`;
+    k.hidden = false;
+    if (fresh) Code.into($(".node-code", k), "block=" + encodeURIComponent(name));
   }
 
   // A mouse or pen drags a block to rearrange the layout and a click selects it. A touch never moves a block: the

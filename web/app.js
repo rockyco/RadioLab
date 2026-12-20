@@ -15,7 +15,8 @@ const PANELS = {
   correlation: ["Correlation", "L-STF autocorrelation and L-LTF cross-correlation."],
   packets: ["Packets", ""],
   bytes: ["Bytes", ""],
-  estimates: ["Receiver estimates", "Each estimate of the latest packet."],
+  estimates: ["Receiver estimates", "Each estimate of the packet shown."],
+  decision: ["Decision", "The block's decision marks, drawn over its upstream block's panel (it passes those samples on)."],
   raster: ["Payload", "The octets of the source a packet carries."],
   segments: ["Segments", "The packet as built, a span per field or piece by its size."],
   tiles: ["Packets as received", "A tile per packet: green kept (and acknowledged), amber failed its check, red nothing decoded."],
@@ -56,6 +57,7 @@ function connect(backend) {
   if (sock) { sock.onclose = null; sock.onmessage = null; sock.close(); }
   $("#replay-end").hidden = true; note("");   // a new stream: the last one's messages (a refusal) are done
   reset(false);
+  S.epoch = NaN;                              // a new connection counts its runs from 1
   S.asked = backend;                          // what the page reopens when it resumes (presence.js)
   const q = new URLSearchParams();
   q.set("rate", new URLSearchParams(location.search).get("rate") || $("#speed").value);
@@ -81,16 +83,22 @@ function setStatus(text) { $("#status").textContent = text; }
 // never "live"), "paused" while the visitor or a hidden tab holds the stream; the last packet beside it.
 function streamStatus() {
   const word = Presence.paused() || (S.header && S.header.stream) || "connected";
-  return S.lastPacket != null ? `${word}, packet ${S.lastPacket}` : word;
+  // the run count (the stream loops its run: a run of one packet otherwise reads "packet 0" for ever)
+  const run = S.run > 1 ? `, run ${S.run}` : "";
+  return S.lastPacket != null ? `${word}, packet ${S.lastPacket}${run}` : word;
 }
 function showStream() { setStatus(streamStatus()); }
 function note(text, err) { const m = $("#insp-msg"); m.textContent = text || ""; m.classList.toggle("err", !!err); }
 
 function onSession(h) {
   if (window.Release) Release.session(h);   // which release notes apply to this profile, or none (release.js)
+  // which run of the stream this is: counted from 1 again when the backend or a setting (views_epoch) changes
+  const same = S.header && S.header.backend === h.backend && S.epoch === h.views_epoch;
+  S.run = same ? (S.run || 1) + 1 : 1; S.epoch = h.views_epoch;
   // which run's header the page shows: a backend switch is done when a newer header names that backend
   S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, tally: h.tally,
-    packet_s: h.packet_s || (S.header && S.header.packet_s) };   // the packet interval at Speed 1x
+    packet_s: h.packet_s || (S.header && S.header.packet_s),   // the packet interval at Speed 1x
+    inside_refresh_s: h.inside_refresh_s };                    // the profile's stage re-fetch interval, if declared
   S.lastPacket = null;
   const backends = h.backends || {};
   const names = Array.isArray(backends) ? backends : Object.keys(backends);
@@ -105,14 +113,15 @@ function onSession(h) {
   // only what was measured: the header carries the current backend's run (a replayed board run computes nothing here)
   const rates = names.flatMap((n) => {
     const r = Array.isArray(backends) ? null : backends[n] && backends[n].packets_per_s;
-    return r == null ? [] : [`${n} ${Plots.sig(r, 3, "packets/s")}`];
+    const timed = !Array.isArray(backends) && backends[n] && backends[n].timed;   // what the rate measured, if not the run
+    return r == null ? [] : [`${n} ${Plots.sig(r, 3, "packets/s")}` + (timed ? ` (${timed})` : "")];
   });
   const speed = rates.length ? "Compute speed: " + rates.join(", ") : h.backend === "board" ? (h.board && h.board.note) || "Board: a recorded run, replayed" : "";
   $("#throughput").textContent = speed;
   const run = $("#run-label");   // the run's label, a build id in it said in words on hover
   run.textContent = h.label ? (speed ? " | " : "") + h.label : "";
   // a private server sends the build ids (``label_ids``); a public one says the build in words only
-  run.title = !h.label ? "" : (h.label_ids || []).length ? `The FPGA build (the bitstream) the run was recorded on: ${h.label_ids.join(", ")}`
+  run.title = !h.label ? "" : h.label_title ? h.label_title : (h.label_ids || []).length ? `The FPGA build (the bitstream) the run was recorded on: ${h.label_ids.join(", ")}`
     : /FPGA build/.test(h.label) ? "The FPGA build (the bitstream) the run was recorded on."
     : "The run shown: a board label names the FPGA build (the bitstream) the run was recorded on.";
   const perS = S.header.packet_s ? ` (1x = ${Plots.sig(1 / S.header.packet_s, 3, "packets/s")})` : "";
@@ -190,6 +199,7 @@ function guide(h) {
   });
   const ce = $("#chain-edit");
   if (ce) ce.style.display = off ? "none" : "";
+  if (typeof ChainPresets !== "undefined") ChainPresets.standalone(off);   // presets reachable without the editor
 }
 
 // A set the profile pins its loop on (``hold``, flow.Live.LOOP_PINS): the server paused the stream there, so the
@@ -289,7 +299,8 @@ function notePanel(text) {
 }
 
 function panel(block, view) {
-  const [kindTitle, caption] = PANELS[view] || [view, ""], title = (blk(block).titles || {})[view] || kindTitle;
+  const [kindTitle, kindCaption] = PANELS[view] || [view, ""], title = (blk(block).titles || {})[view] || kindTitle;
+  const caption = (blk(block).captions || {})[view] || kindCaption;   // a message's own caption (h.caption) wins
   const p = document.createElement("section");
   // a strip takes the row, a picture two columns at least; layout.js places the rest so that every row is full
   p.className = "panel" + (["envelope", "bytes", "segments"].includes(view) ? " wide" : view === "media" ? " picture" : "");
@@ -314,6 +325,15 @@ function panel(block, view) {
   return p;
 }
 
+// A knob declared ``loop`` is the packet the run is on: it reads the packet shown, never the value the session was
+// sent with (visitor review 3, finding 5: at packet 5 the capture's "packet" still read 0); an open panel re-renders.
+function followLoop(packet) {
+  let moved = false;
+  for (const ks of Object.values(S.knobs || {})) for (const k of ks) {
+    if (k.loop && k.value !== packet && (k.allowed || []).includes(packet)) { k.value = packet; moved = true; }
+  }
+  if (moved && S.sel && !editing()) renderKnobs();
+}
 function handle(h, body) {
   if (h.view === "session") return onSession(h);
   if (h.view === "status") return onStatus(h);
@@ -323,15 +343,22 @@ function handle(h, body) {
   if (S.sel == null) select(name);
   if (h.packet != null) {
     S.lastPacket = h.packet;
+    followLoop(h.packet);
     showStream();
     arrive(name, h.packet);
     if (name === "rx" || name === Inside.block()) Inside.refresh();   // an open block follows the RX's packets
+  }
+  if (h.caption && (b.captions ||= {})[h.view] !== h.caption) {   // the profile's words for what this panel draws
+    b.captions[h.view] = h.caption;
+    const c = $(`.panel[data-block="${name}"][data-view="${h.view}"] .caption`);
+    if (c) c.textContent = h.caption;
   }
   if (h.title) {                          // a declared title (draft 5) names the panel in place of its view kind's
     if ((b.titles ||= {})[h.view] !== h.title) { b.titles[h.view] = h.title; badges(name); }   // and its badge
     const t = $(`.panel[data-block="${name}"][data-view="${h.view}"] h2`);
     if (t) t.textContent = h.title;
   }
+  if (((b.decided ||= {})[h.view] || "") !== (h.decided || "")) { b.decided[h.view] = h.decided || ""; badges(name); }
   if (h.withheld || (b.held || {})[h.view]) withhold(name, h.view, h.withheld, undefined, h.absent);
   if (h.withheld && h.view === "correlation" && b.views.correlation) delete b.views.correlation.marks;   // no stale marker words
   if (h.withheld) return;                                                              // no data here: the reason shows
@@ -340,6 +367,7 @@ function handle(h, body) {
     b.views.estimates = h.rows ? { rows: h.rows } : h.estimates;
     (b.notes ||= {}).estimates = h.note || "";        // a message without a note clears the last one
   }
+  else if (h.view === "decision") b.views.decision = { ...h, flag: body || null };   // its marks; the data is the upstream's
   else if (h.view === "segments") b.views.segments = h;                              // header-only: the spans
   else if (h.view === "tiles") addTile(b, h);                                         // a tile a packet
   else if (S.holdAccumulated && ACCUMULATED.includes(h.view)) return;   // the old settings' run, still in flight
@@ -365,7 +393,7 @@ function addTile(b, h) {
   while (t.size > TILES) t.delete(t.keys().next().value);
 }
 
-const MARK_KEYS = ["threshold", "plateau", "norm", "marker", "markers", "window", "y_unit"];
+const MARK_KEYS = ["threshold", "plateau", "norm", "marker", "markers", "window", "y_unit", "source", "spans"];
 function store(b, h, body) {
   const v = h.view;
   if (v === "spectrum" || v === "correlation") {
@@ -376,9 +404,10 @@ function store(b, h, body) {
     }
     if (v === "correlation" && MARK_KEYS.some((k) => h[k] != null)) {   // its annotations (C3), beside the series:
       const old = b.views.correlation.marks || { markers: [] }, marks = { ...old };   // each key the message carries
-      for (const k of ["threshold", "plateau", "norm", "window", "y_unit"]) if (h[k] != null) marks[k] = h[k];
+      for (const k of ["threshold", "plateau", "norm", "window", "y_unit", "source"]) if (h[k] != null) marks[k] = h[k];
       if (h.marker || h.markers) marks.markers = [h.marker, ...(h.markers || [])].filter(Boolean);
       marks.note = h.note || "";   // a marker outside the drawn window, in words in its own point's frame
+      marks.spans = h.spans || [];   // shaded spans are this packet's alone, as its note is
       Object.defineProperty(b.views.correlation, "marks", { value: marks, writable: true, configurable: true });
     }
   } else if (v === "waterfall") {
@@ -402,7 +431,8 @@ function store(b, h, body) {
     b.views.constellation = Object.assign(body, { symbols: h.symbols });   // points: the array, its count beside
   } else if (v === "media") {
     b.views.media = Media.follow(b.views.media, { data: body, frame: h.frame, frames: h.frames, fragments: h.fragments,
-      arrived: h.arrived, cut: h.cut, seqs: h.seqs, frags: h.frags, mpdu: h.mpdu, say: h.say, run: run() });
+      arrived: h.arrived, cut: h.cut, seqs: h.seqs, frags: h.frags, mpdu: h.mpdu, say: h.say, run: run(),
+      over: h.over, label: h.label });
     if (h.done) Media.received();   // the run's last packet: a live camera sends its next frame
   } else if (v === "raster") {
     b.views.raster = { data: body, shape: h.shape, n_bytes: h.n_bytes, packet: h.packet };
@@ -491,9 +521,13 @@ function fold() {
 
 // A block's badges: a view's basis, or "withheld" for a view this backend gives no data for ("absent" for one the
 // profile states is absent); the glance's view first, each named by its declared title when it has one.
+// A block's badge names: each view's declared title, or, on a packet that carries none of the view's mark, what the
+// block decided ('decided', visitor review 8: never "marks on ..." over marks that are not drawn)
+const badgeTitles = (b) => ({ ...(b.titles || {}),
+  ...Object.fromEntries(Object.entries(b.decided || {}).filter(([, w]) => w)) });
 function badges(block) {
   const b = blk(block);
-  Graph.badges(block, b.basis, b.held || {}, miniView(block), b.titles || {}, b.absent || {});
+  Graph.badges(block, b.basis, b.held || {}, miniView(block), badgeTitles(b), b.absent || {});
 }
 
 function setBasis(block, view, basis) {

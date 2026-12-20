@@ -22,7 +22,7 @@ import math
 
 VERSION = 1
 VIEWS = ("spectrum", "waterfall", "persistence", "constellation", "correlation", "packets", "envelope", "bytes",
-         "estimates", "media",
+         "estimates", "media", "decision",
          "raster", "segments", "tiles")   # the glances of data blocks: octets, spans with sizes, verdict tiles
 SESSION = "session"
 STATUS = "status"   # the server's state after a browser command: processing | ready | refused, with a message (or busy: a refused visitor, with the cap)

@@ -10,7 +10,9 @@ const Inside = (() => {
   let stage = null, lease = "no gateway", asked = 0, inflight = false, held = null;  // held: the traced packet
   let block = "rx", traces = true, caption = null;   // the block opened; whether its graph offers RTL traces
   let viewRequest = 0, minisRequest = 0, panelStage = null, stagePanels = [];
-  const REFRESH_MS = 1000;   // the open stage follows the stream: its views re-fetched at most once a second
+  // the open stage follows the stream: re-fetched at most once a second, unless the profile declares its own interval
+  // (the session header's inside_refresh_s); every demo's request rate is its profile's choice, never raised for all
+  const REFRESH_MS = 1000, refreshMs = () => 1000 * ((S.header && S.header.inside_refresh_s) || REFRESH_MS / 1000);
   // a picked cell, else the packet an RTL trace is held for (the stage graph stays on it), else the newest
   const packet = () => (S.pick != null ? S.pick : held != null ? held : S.lastPacket != null ? S.lastPacket : 0);
 
@@ -65,7 +67,7 @@ const Inside = (() => {
     const r = await fetch(api(`api/${name}/view?packet=${pk}&stage=${encodeURIComponent(id)}`), { cache: "no-store" });
     const v = await r.json();
     if (request !== viewRequest || $("#inside").hidden) return;
-    $("#in-name").textContent = `${Sub.label(id)}, packet ${pk}`;
+    $("#in-name").textContent = `${Sub.label(id)}, packet ${v.packet ?? pk}`;   // the packet of the data drawn
     if (!r.ok) { $("#in-msg").textContent = v.error || r.status; return; }
     if (v.lease !== lease) {
       setLease(v.lease, v.lease === "active" ? null : []);
@@ -97,7 +99,7 @@ const Inside = (() => {
   }
 
   // called on every RX packet of the stream: the open stage's views follow the newest packet (or the picked cell,
-  // whose data changes with each run), re-fetched at most once a second and never two at a time
+  // whose data changes with each run), re-fetched at most once a refresh interval and never two at a time
   // the picked stage's knobs (the rx block's, from the session message) and the knobs tags on the stage nodes;
   // called on a pick and when a session message brings new knob values
   function tuning() {
@@ -115,9 +117,15 @@ const Inside = (() => {
     $("#in-trace").hidden = !traces || lease !== "active" || $("#backend").value !== "rtl";
   }
 
+  let trailing = null;   // a throttled call leaves one trailing call: the last packet of a run is always fetched
   function refresh() {
     syncTrace();
-    if ($("#inside").hidden || inflight || performance.now() - asked < REFRESH_MS) return;
+    if ($("#inside").hidden) return;
+    const wait = refreshMs() - (performance.now() - asked);
+    if (inflight || wait > 0) {
+      if (!trailing) trailing = setTimeout(() => { trailing = null; refresh(); }, Math.max(wait, 100));
+      return;
+    }
     inflight = true; asked = performance.now();
     Promise.allSettled([minis(), stage ? pick(stage, true) : null]).finally(() => { inflight = false; });
   }

@@ -1,5 +1,31 @@
 [
  {
+  "version": "0.3.1",
+  "date": "2026-12-20",
+  "title": "The live wlansync demo, and analyzer views, presets and Code on every demo",
+  "changes": [
+   "radiolab/demos/wlansync.py runs the wlansync demo live: a Source of synthetic 802.11 packets, a Channel (noise and a carrier offset), the Sync (WLAN_Sync's own Python model, from a clone the visitor makes at 8ab2073, opened inside as four stages) and a Judge.",
+   "Its rtl backend (--rtl-local) runs on the visitor's machine: RTL the visitor generates from WLAN_Sync's published HLS C++ with their own Vitis HLS, simulated in Verilator 5 beside the model on the same input; this repository ships no Verilog.",
+   "The Judge holds the RTL against the model with the limits of data/wlansync/sweep-record.json, a sweep over SNR, CFO and packet position measured on one build (its RTL digest is named); a build of another digest is said on the page to differ from the recorded one.",
+   "This edition has no board and no hosted RTL for wlansync: no gateway, so --rtl-origin states that absence, and the page says 'no board recording in this build'; a missing clone, Verilator or generated RTL is a stated absence in the Sync block's note, never a crash.",
+   "The analyzer views, the setting presets and a Code card on every block are in the neutral core, so the Wi-Fi, tone and wlansync demos all carry them."
+  ],
+  "breaking": [],
+  "harness": "1f3cc2403fb6fc57bc05f903284a18cb3157e413",
+  "rtl_pins": {
+   "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
+  },
+  "references": {
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
+  },
+  "plain": [
+   "The Wi-Fi sync demo now runs live: synthetic packets through a noisy channel into the synchroniser, with its result judged.",
+   "On your own machine the same demo can run the synchroniser's hardware description in a simulator beside its model, judged against limits measured on a recorded sweep.",
+   "No board run and no hosted hardware run are part of this release; the page says so where they would be.",
+   "Every demo now has analyzer views, setting presets and a Code view on each block."
+  ]
+ },
+ {
   "version": "0.3.0",
   "date": "2026-12-18",
   "title": "Declared chains and the wlansync replay",

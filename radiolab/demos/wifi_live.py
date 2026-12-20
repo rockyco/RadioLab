@@ -60,7 +60,12 @@ TITLES = {"source": "Source", "mac": "MAC TX", "tx": "TX-PHY (802.11 a/n/ac)", "
           "compare": "Compare", "mac_rx": "MAC RX"}
 MEDIA_BLOCKS = ("source", "mac", "compare", "mac_rx")   # the media views: the frame as sent, as the MAC cut it,
                                                        # as the MAC rebuilt it (wifi_views.messages)
-IMAGE_GLANCE = ("source", "mac", "mac_rx")   # with an image, their glance is it (compare's stays its packet grid)
+IMAGE_GLANCE = ("source", "mac", "mac_rx")
+# Check (a), 0d2 (radiolab.flow.copies): MAC TX carries the source's bytes, framed: its image glance is the source's
+# picture with its MPDU cut marked over it, labelled (passthrough); compare and MAC RX rebuild the source's frame, so
+# equality with it is their success, labelled "equals Source (decoded)" and any difference flagged (reproduces)
+DECLARES = {"mac": {"passthrough": {"of": "source"}}, "compare": {"reproduces": {"of": "source"}},
+            "mac_rx": {"reproduces": {"of": "source"}}}
 CACHE_MAX_BYTES, CACHE_KEEP_S = flow.CACHE_MAX_BYTES, flow.CACHE_KEEP_S
 
 

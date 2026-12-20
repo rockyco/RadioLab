@@ -30,6 +30,7 @@ from pathlib import Path
 from ..core import Block, Port
 from ..core.block import DTYPES
 from ..views import compute, protocol
+from . import copies as copy_check
 from . import chain as CH
 from .live import Live
 from .registry import Kind, Registry
@@ -43,14 +44,19 @@ PORT_NAME = {"inputs": re.compile(r"^i[0-9]+$"), "outputs": re.compile(r"^o[0-9]
 FORMS = ("samples", "events")
 SERIES_OF = ("lstf_metric", "lltf_xcorr", "trace")
 Y_UNIT = {"trace": "|x|"}    # a series drawn as a magnitude: its y axis says so, as an envelope's does
+# the quantity an lstf_metric names, by its norm (compute.lstf_autocorr): its panel title when it declares none
+LSTF_TITLE = {"later": "|C| / P: delay-and-correlate over power",
+              "geometric": "|C| / sqrt(E1 E2): delay-and-correlate over energy"}
 # R9, the closed lists: the params each view may carry (the spec's "view params (closed lists)")
 VIEW_PARAMS = {
     "correlation": {"series", "of", "lag", "window", "norm", "threshold", "plateau", "marker", "flag", "source",
-                    "title", "marks"},   # draft 5: the panel's title; static marks [{at, label}] in the window's frame
-    "estimates": {"rows"},
+                    "title", "marks",    # draft 5: the panel's title; static marks [{at, label}] in the window's frame
+                    "template", "derotate", "peak"},   # draft 8: lltf_xcorr computed from the design's points
+    "estimates": {"rows", "from_block", "title"},   # draft 8: from_block, a judge's table of another block's rows
+    "decision": {"over", "title", "marker", "flag"},   # draft 8: a passthrough block's marks over its upstream panel
     "envelope": {"of", "marker"},           # draft 7: an envelope marker, correlation's form
     "spectrum": {"of"}, "constellation": {"of"},
-    "tiles": {"of", "rate"},
+    "tiles": {"of", "rate", "title"},
 }
 MARKER_KEYS = {"of", "label", "field", "frame", "at", "name"}   # frame: the point whose stream the value indexes;
 # name (draft 7): the marker's word on the plot and in the caption, in place of its field's
@@ -60,10 +66,12 @@ FLAG_KEYS = {"of", "field", "label", "where", "note", "lag", "source"}   # a 0/1
 RATE_KEYS = {"expected", "source"}    # the run's expected flag rate (a fraction), with its source
 ROW_KEYS = {"name", "of", "label", "field", "expr", "unit", "reference", "tolerance", "source"}
 REFERENCE_KEYS = {"per", "less"}       # a row's reference: a provenance path, less one of its point's fields
-FIELD_KEYS = {"name", "f", "unit", "scale", "values"}   # values (draft 5): [{value, label}] of a field
+FIELD_KEYS = {"name", "f", "unit", "scale", "values", "by_kind"}   # values (draft 5): [{value, label}] of a field;
+# by_kind (draft 7): [{kind, value}], the value the field has in a word of that kind that does not carry it
 POINT_KEYS = {"id", "edge", "port", "form", "public", "fields", "labels", "where"}   # where (draft 6): words kept
 NO_ALIGNED = "no aligned output in this packet"
-MARKED = ("correlation", "envelope")    # the views a marker may sit on (draft 7: the envelope's too)
+TILES_TITLE = "Verdict per packet"    # a declared tiles panel's title when the profile names none
+MARKED = ("correlation", "envelope", "decision")    # the views a marker may sit on (draft 7: the envelope's too)
 # The keys of the session header's 'declared' (the allow-list): what a visitor's page may see of the declaration.
 # The page reads none of the declaration's engineering keys ('source', a tolerance, a row's reference, a flag's
 # record): a view keeps only its scalar params, a point its id and form.
@@ -71,6 +79,97 @@ SHOWN_POINT = ("id", "form")
 SHOWN_PARAMS = ("of", "series", "title", "window", "threshold", "plateau", "norm", "lag")
 # A text that names a file (the second line of defence): a '/'-joined name ending in a source or record suffix, or
 # naming a tree of the repository. One pattern, applied by ``unpathed`` where a record's text enters a message.
+# draft 8 (0d2, user 2026-12-19: each block shows what it computes): a kind's role names the glances it may show
+ROLES = ("source", "filter", "metric", "detector", "estimator", "aligner", "judge")
+VIEWS_FOR = {
+    "source": {"envelope", "spectrum"},
+    "filter": {"envelope", "spectrum"},
+    "metric": {"metric vs threshold", "metric vs threshold, with trigger"},
+    "detector": {"metric vs threshold, with trigger", "decision marks"},
+    "estimator": {"correlation with peak", "estimate rows"},
+    "aligner": {"aligned output with field marks", "envelope with field marks"},
+    "judge": {"estimates table", "estimate rows", "tiles"},
+}
+TEMPLATES = ("long_training_field",)      # a correlation's template, built in the core from the standard
+CODE_KEYS = {"file", "function", "lines"}  # a code entry: where the block's code is (round B reads it from the source)
+SOURCE_KEYS = {"repo", "commit"}           # design.source: the public source the design was built from
+DEROTATE_KEYS = {"of", "label", "field"}
+PEAK_KEYS = {"of", "label", "field", "plus", "name"}
+EXPOSURE_KEYS = {"public", "reason"}       # a profile's public declaration: which points a public tier shows, and why
+COPIED = "sends {first}'s {fview} data byte for byte"
+
+
+def views_for(role: str | None) -> set[str] | None:
+    """The glance forms a block of ``role`` may show (None: no role declared, no check)."""
+    return VIEWS_FOR.get(role) if role is not None else None
+
+
+def glance_form(view: str, params: dict) -> str:
+    """The form of one declared view, in the words ``VIEWS_FOR`` uses."""
+    p = params if isinstance(params, dict) else {}
+    if view == "correlation":
+        if p.get("peak") or p.get("series") == "lltf_xcorr":
+            return "correlation with peak"
+        if p.get("threshold") is not None:
+            return "metric vs threshold, with trigger" if p.get("marker") else "metric vs threshold"
+        if p.get("marks"):
+            return "aligned output with field marks"
+        return "correlation"
+    if view == "envelope":
+        return "envelope with field marks" if p.get("marker") else "envelope"
+    if view == "decision":
+        return "decision marks"
+    if view == "estimates":
+        return "estimates table" if "from_block" in p else "estimate rows"
+    return view
+
+
+def exposure_faults(e) -> list[str]:
+    """A profile's public declaration: {"public": "all" | "points" | "none" | [point ids], "reason": text}; "none"
+    is coarse only, stated (each all-private block's glance reads "not shown in this edition: <reason>"). None is the
+    undeclared default: no point on a public tier and no reason, which check (b) refuses."""
+    if e is None:
+        return []
+    if not isinstance(e, dict) or set(e) - EXPOSURE_KEYS or not (isinstance(e.get("reason"), str) and e["reason"]):
+        return ["a profile's public declaration is {public: 'all' | 'points' | 'none' | [point ids], reason (a string)}"]
+    p = e.get("public")
+    if not (p in ("all", "points", "none") or (isinstance(p, list) and all(isinstance(x, str) for x in p))):
+        return [f"public {p!r}: 'all', 'points' (each point's own flag), 'none' (coarse only) or a list of point ids"]
+    return []
+
+
+def _code_faults(name: str, k: dict) -> list[str]:
+    """code [{file, function[, lines [a, b]]}] or code null beside code_reason; code_note a string (draft 8). Shape
+    only: round B checks each entry against the source."""
+    out = []
+    if "code" in k:
+        c = k["code"]
+        if c is None:
+            if not (isinstance(k.get("code_reason"), str) and k["code_reason"]):
+                out.append(f"kind {name!r}: code null needs a code_reason (a string: why no listing)")
+        elif not isinstance(c, list) or not c or not all(
+                isinstance(e, dict) and not set(e) - CODE_KEYS and isinstance(e.get("file"), str) and e["file"]
+                and isinstance(e.get("function"), str) and e["function"]
+                and ("lines" not in e or (isinstance(e["lines"], list) and len(e["lines"]) == 2
+                                          and all(_index(x) and x >= 1 for x in e["lines"])
+                                          and e["lines"][0] <= e["lines"][1])) for e in c):
+            out.append(f"kind {name!r}: code is [{{file, function[, lines [first, last]]}}] or null (draft 8)")
+        elif "code_reason" in k:
+            out.append(f"kind {name!r}: code_reason sits beside code null only")
+    elif "code_reason" in k:
+        out.append(f"kind {name!r}: code_reason sits beside code null only")
+    if "code_note" in k and not (isinstance(k["code_note"], str) and k["code_note"]):
+        out.append(f"kind {name!r}: code_note is a string")
+    if "role" in k and k["role"] not in ROLES:
+        out.append(f"kind {name!r}: role {k['role']!r} not in {list(ROLES)}")
+    for rel, what in (("passthrough", "the upstream block whose samples it passes on"),
+                      ("reproduces", "the upstream block it reproduces")):
+        pt = k.get(rel)
+        if rel in k and not (isinstance(pt, dict) and set(pt) == {"of"} and isinstance(pt["of"], str)):
+            out.append(f"kind {name!r}: {rel} is {{of: {what}}}")
+    return out
+
+
 FILE_TEXT = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+\.(?:py|json|bin|sv|v|cpp|h)(?!\w)|(?:fixtures|results|rtl_agent|deliverables)/")
 NAMES_A_FILE = "(this record's text names a file and is not shown)"
 PORT_KEYS = {"name", "dtype", "rate_hz", "label"}
@@ -149,7 +248,7 @@ def view_points(params: dict) -> set[str]:
         elif isinstance(v, list):
             out.update(x for x in v if isinstance(x, str))
     add(params.get("of"))
-    for k in ("marker", "flag"):
+    for k in ("marker", "flag", "derotate", "peak"):
         if isinstance(params.get(k), dict):
             add(params[k].get("of"))
     if isinstance(params.get("marker"), dict):
@@ -168,6 +267,25 @@ def _mark_name(m: dict) -> str:
         return m["name"]
     f = m.get("field")
     return f if f not in (None, "at") else (m.get("label") or "marker")
+
+
+def absent_words(m: dict) -> str:
+    """A marker the packet does not carry, in plain words: '<head>: none in this packet', the head being the declared
+    name up to its first ':' or ';' (visitor review 6, finding 1: a name that says where the mark sits, "trigger: the
+    test held ...; the window starts here", never reads as though the mark were there). Never a point id."""
+    return f"{_mark_head(m)}: none in this packet"
+
+
+def _mark_head(m: dict) -> str:
+    """A marker's declared name up to its first ':' or ';' (its noun: "trigger")."""
+    return re.split(r'[:;]', _mark_name(m), maxsplit=1)[0].strip()
+
+
+def decided_words(m: dict) -> str:
+    """What a block decided on a packet that carries none of its marker, for its node's badge: 'no <head>' (visitor
+    review 8, note 1: on the noise-only packet Packet detect's badge read "detect: marks on the metric's samples",
+    naming marks that are not drawn). From the declaration's marker name, never a point id nor a block's name."""
+    return f"no {_mark_head(m)}"
 
 
 def point_words(decl: dict, pid, block: str | None = None) -> str:
@@ -214,6 +332,8 @@ def correlation_header(params: dict, *, at=None, ref_at=None, series: str | None
     for k in ("threshold", "plateau", "norm", "title"):
         if params.get(k) is not None:
             h[k] = params[k]
+    if params.get("series") == "lstf_metric" and "title" not in h:
+        h["title"] = LSTF_TITLE[params.get("norm", "geometric")]
     if params.get("series") in Y_UNIT:
         h["y_unit"] = Y_UNIT[params["series"]]
     m = params.get("marker") if isinstance(params.get("marker"), dict) else None
@@ -231,12 +351,15 @@ def correlation_header(params: dict, *, at=None, ref_at=None, series: str | None
     frame = m.get("frame", m.get("of"))
     vals = [(a, lab) for a, lab in ((at, name), (ref_at, f"{name} (reference)")) if a is not None]
     if not vals and drawn is not None:     # a marker the packet does not carry: said in words, never dropped silently
-        h["note"] = f"{name}: none in this packet"
+        h["note"] = absent_words(m)
     if not windowed:
         vals = vals[:1]
     if "at" in m:                          # drawn at 'at' in the frame; the field's value is the label's
         marks = [{"at": m["at"], "label": lab if m.get("name") else f"{lab} = {v}",   # a declared name: its word alone
-                  "said": f"{lab}: sample {m['at']} here ({v} in {words(m.get('of'))})"} for v, lab in vals]
+                  # its value and the stream that carries it, then where this view draws it (visitor review 5:
+                  # "sample 0 here (433 in the estimates into ...)" read as a riddle)
+                  "said": f"{lab} = {v}, carried by {words(m.get('of'))}, is this view's sample {m['at']}"}
+                 for v, lab in vals]
     else:
         marks = [{"at": v, "label": lab} for v, lab in vals]
     out = []
@@ -259,6 +382,23 @@ def correlation_header(params: dict, *, at=None, ref_at=None, series: str | None
         h["markers"] = marks
     elif marks:
         h["marker"] = marks[0]
+    return h
+
+
+def decision_header(params: dict, *, at=None, series: str | None = None, decl: dict | None = None,
+                    why: str | None = None) -> dict:
+    """A passthrough's decision marks over its upstream block's panel (it draws no data of its own, so no ``drawn``):
+    ``correlation_header``, and a marker the packet does not carry (``at`` None) said in words, as a view drawing its
+    own data says it (visitor review 6, finding 1: on a noise-only packet Packet detect's caption said nothing).
+    ``unmarked`` then carries the block's reason for its node's glance (visitor review 7, finding 1: the node drew the
+    upstream's curve with no words): ``why`` (the packet's own status title) when given, else the declaration's
+    absence words; ``decided`` the block's own decision (``decided_words``) for its node's badge. Never a point id."""
+    h = correlation_header(params, at=at, series=series, decl=decl)
+    m = params.get("marker")
+    if at is None and isinstance(m, dict):
+        h.update(note=absent_words(m), markers=[k for k in h.get("markers", []) if k.get("at") is not None],
+                 unmarked=why or absent_words(m), decided=decided_words(m))
+        h.pop("marker", None)
     return h
 
 
@@ -359,9 +499,10 @@ def _kind_faults(kinds) -> list[str]:
         if name in seen:
             out.append(f"kind {name!r} is declared twice")
         seen.add(name)
-        for key in ("code", "make", "factory", "backends"):
+        for key in ("make", "factory", "backends"):
             if key in k:
                 out.append(f"kind {name!r}: a declared kind runs nothing (R3); it carries {key!r}")
+        out += _code_faults(name, k)
         for side in ("inputs", "outputs"):
             ports = k.get(side, [])
             if not isinstance(ports, list):
@@ -443,6 +584,9 @@ def _point_faults(decl: dict) -> list[str]:
             names.append(f["name"])
             if "values" in f and not _values_ok(f["values"]):
                 out.append(f"point {pid!r}: field {f['name']!r} values is [{{value (an integer), label (a string)}}] (R6)")
+            if "by_kind" in f and not _by_kind_ok(f, p):
+                out.append(f"point {pid!r}: field {f['name']!r} by_kind is [{{kind (one of the point's labels), value "
+                           "(an integer, one of the field's values when it declares them)}] on an event point (R6, draft 7)")
             if extra := sorted(set(f) - FIELD_KEYS):
                 out.append(f"point {pid!r}: field {f['name']!r} carries {extra}; its bits are the capture's (R6), "
                            f"a field here is {sorted(FIELD_KEYS)}")
@@ -460,6 +604,18 @@ def _point_faults(decl: dict) -> list[str]:
             if not isinstance(p.get("labels"), list):
                 out.append(f"point {pid!r}: an event point has 'labels' [{{value, label}}] (R6)")
     return out
+
+
+def _by_kind_ok(f: dict, p: dict) -> bool:
+    """A field's by_kind (draft 7): on an event point, each {kind, value} names one of the point's label values and an
+    integer value, one of the field's declared values when it has them (a kind-only word read through it)."""
+    kinds = {x.get("value") for x in p.get("labels", []) if isinstance(x, dict)}
+    vals = {x.get("value") for x in f.get("values", []) if isinstance(x, dict)} or None
+    bk = f["by_kind"]
+    return (p.get("form") == "events" and isinstance(bk, list) and bool(bk)
+            and all(isinstance(e, dict) and set(e) == {"kind", "value"} and e["kind"] in kinds
+                    and isinstance(e["value"], int) and not isinstance(e["value"], bool)
+                    and (vals is None or e["value"] in vals) for e in bk))
 
 
 def _fraction(x) -> bool:
@@ -524,7 +680,33 @@ def _view_faults(decl: dict) -> list[str]:
     fields_of = {p.get("id"): {f.get("name") for f in p.get("fields", []) if isinstance(f, dict)}
                  for p in decl.get("points", []) if isinstance(p, dict)}
     out = []
+    kinds = {k.get("name"): k for k in decl.get("kinds", []) if isinstance(k, dict)}
+    kind_of = {b.get("name"): kinds.get(b.get("kind"), {}) for b in decl.get("blocks", []) if isinstance(b, dict)}
+    for block, k in kind_of.items():
+        for rel in ("passthrough", "reproduces"):
+            pt = k.get(rel)
+            if isinstance(pt, dict) and pt.get("of") not in kind_of:
+                out.append(f"{block}: {rel} of {pt.get('of')!r}, which is no block of the chain")
     for block, vs in vmap.items():
+        if block in kind_of and isinstance(vs, dict):
+            role = kind_of[block].get("role")
+            allowed = views_for(role)
+            for view, params in vs.items():
+                form = glance_form(view, params)
+                if allowed is not None and form not in allowed:
+                    out.append(f"{block}.{view}: a {role} shows {sorted(allowed)}; this view is {form!r} "
+                               "(views_for: a block's glance is the quantity it computes, 0d2)")
+            dec = vs.get("decision")
+            pt = kind_of[block].get("passthrough")
+            if isinstance(dec, dict) and not (isinstance(pt, dict) and dec.get("over") == pt.get("of")):
+                out.append(f"{block}.decision: draws over its passthrough's upstream block; over {dec.get('over')!r},"
+                           f" passthrough {pt!r}")
+            est = vs.get("estimates")
+            if isinstance(est, dict) and ("rows" in est) == ("from_block" in est):
+                out.append(f"{block}.estimates: one of rows and from_block")
+            elif isinstance(est, dict) and "from_block" in est and not isinstance(
+                    (vmap.get(est["from_block"]) or {}).get("estimates", {}).get("rows"), list):
+                out.append(f"{block}.estimates: from_block {est['from_block']!r} has no estimates rows")
         if block not in have:
             out.append(f"views of {block!r}: no such block")
             continue
@@ -560,7 +742,16 @@ def _view_faults(decl: dict) -> list[str]:
                                f"string)]}} (R9)")
                 elif m is not None and m["frame"] not in pids:
                     out.append(f"{where}: marker frame {m['frame']!r} is not a declared point")
-            if view == "correlation":
+            if view == "correlation" and (params.get("series") == "lltf_xcorr") != ("template" in params):
+                out.append(f"{where}: series lltf_xcorr and a template come together")
+            if view == "correlation" and "template" in params and params["template"] not in TEMPLATES:
+                out.append(f"{where}: template {params['template']!r} not in {list(TEMPLATES)}")
+            for key, keys in (("derotate", DEROTATE_KEYS), ("peak", PEAK_KEYS)):
+                d = params.get(key) if view == "correlation" else None
+                if d is not None and (not isinstance(d, dict) or set(d) - keys or not {"of", "field"} <= set(d)
+                                      or ("plus" in d and not isinstance(d["plus"], int))):
+                    out.append(f"{where}: {key} is {sorted(keys)} with of and field (R9)")
+            if view in ("correlation", "decision"):
                 f = params.get("flag")
                 if f is not None and (not isinstance(f, dict) or set(f) - FLAG_KEYS or not {"of", "field"} <= set(f)
                                       or ("where" in f and not _where_ok(f["where"]))
@@ -603,6 +794,10 @@ def declaration_faults(decl) -> list[str]:
     out = []
     if not isinstance(design, dict) or not isinstance(design.get("digest"), str) or not design["digest"]:
         out.append("design: no digest ('design.digest', the emitter's digest of the network and its constants, R8)")
+    src = design.get("source") if isinstance(design, dict) else None
+    if src is not None and not (isinstance(src, dict) and set(src) == SOURCE_KEYS
+                                and all(isinstance(src[k], str) and src[k] for k in SOURCE_KEYS)):
+        out.append("design.source is {repo, commit} (the public source the design was built from, draft 8)")
     kf = _kind_faults(decl["kinds"])
     out += kf
     if kf or not isinstance(decl.get("blocks"), list) or not isinstance(decl.get("edges"), list):
@@ -646,10 +841,18 @@ class Declared(Live):
     # kit's reader. None: no capture opens and every glance says NO_CAPTURE (and NO_READER).
     READER = None
 
-    def __init__(self, cache_dir: Path, declaration: dict, board=None) -> None:
-        found = declaration_faults(declaration)
+    def __init__(self, cache_dir: Path, declaration: dict, board=None, exposure: dict | None = None,
+                 source: Path | None = None, listings: dict | None = None) -> None:
+        found = declaration_faults(declaration) + exposure_faults(exposure)
+        self.exposure = exposure                    # the profile's public declaration; None: coarse only
         if found:
             raise CH.ChainError(found)
+        from . import declared_code
+        # the Code listings: read from ``source`` (a checkout at design.source's commit; refused otherwise), or given
+        # whole (the static replay's, embedded at export from the pinned checkout); /api/source serves them
+        self.listings = listings if listings is not None else (
+            declared_code.listings(declaration, source) if source is not None else None)
+        self.SOURCE = self.listings is not None
         first = declaration["blocks"][0]["name"]
         self.BACKEND_BLOCK = self.CAPTURE_BLOCK = first
         self.DEFAULTS = {"views": {}, **{b["name"]: {} for b in declaration["blocks"]}}
@@ -675,6 +878,68 @@ class Declared(Live):
         self.TITLES, self.VIEWS = titles(self.chain), views(self.chain)
         self.points = {p["id"]: p for p in self.chain["points"]}
         self.params = copy.deepcopy(self.chain.get("views", {}))
+        for vs in self.params.values():             # a judge's table of another block's rows: those rows, its title
+            e = vs.get("estimates")
+            if isinstance(e, dict) and "from_block" in e:
+                vs["estimates"] = {**copy.deepcopy(self.params[e["from_block"]]["estimates"]),
+                                   **{k: v for k, v in e.items() if k != "from_block"}}
+
+    def passthrough(self) -> set:
+        """The blocks whose kind is declared passthrough: their output is their input carried on (check (a))."""
+        kinds = {k["name"]: k for k in self.chain["kinds"]}
+        return {b["name"] for b in self.chain["blocks"] if kinds[b["kind"]].get("passthrough")}
+
+    def declared(self) -> dict:
+        """{block: {passthrough|reproduces: the blocks X it names}}, from the chain's kinds (check (a))."""
+        kinds = {k["name"]: k for k in self.chain["kinds"]}
+        return copy_check.declared_of(self.chain["blocks"], kinds.get)
+
+    def glance_everywhere_faults(self) -> list[str]:
+        """Check (b), 0d2: every block shows at least one view on every backend offered; a public tier's coarse
+        stage too (a declared chain's glance contract has no exemption)."""
+        return [f"block {b['name']!r} shows no view on backend {be!r}" for be in self.backends()
+                for b in self.chain["blocks"] if not self.block_views(b["name"], be)]
+
+    def session_header(self, backend: str) -> dict:
+        found = self.glance_everywhere_faults()
+        if found:
+            from .live import GlanceMissing
+            raise GlanceMissing(f"{type(self).__name__} (declared) under {backend}: " + "; ".join(found))
+        hdr = super().session_header(backend)
+        played = self.play_code_reason()
+        for b in hdr["graph"]["blocks"]:           # a block with no published code states why in its node (no button)
+            why = (self.code(b["name"]) or {}).get("reason")
+            if b["name"] == self.CAPTURE_BLOCK and played and self.listings is not None:
+                why = played                       # the capture node says why the open play has no listing (R12)
+            if why:
+                b["code_reason"] = why
+        return hdr
+
+    def play_code_reason(self) -> str | None:
+        """The open play's own code_reason (R12): its Collection's 'provenance.code_reason', a non-empty string, said
+        of a play whose code has no public source (an air recording); None for every other play."""
+        play = self.values[self.play_knob[0]].get(self.play_knob[1]) if self.capture is not None else None
+        cap = self.capture.get(play, self._kit_basis()) if play is not None else None
+        why = ((cap or {}).get("provenance") or {}).get("code_reason")
+        return why.strip() if isinstance(why, str) and why.strip() else None
+
+    def code(self, block: str) -> dict | None:
+        """The block's listing ({title, parts}) or its stated reason ({reason}); None with no listings served. A play
+        carrying its own code_reason overrides every listing while it is open: the listing does not cover that play
+        (R12); a block whose kind declares no code keeps its own reason."""
+        got = None if self.listings is None else self.listings.get(block)
+        played = self.play_code_reason() if got and got.get("parts") else None
+        return {"reason": played} if played else got
+
+    def api(self, method: str, path: str, q: dict):
+        """/api/source?block=B (the page's Code): the listing, or the block's stated reason as a 404's error. ``q`` is
+        the server's parse_qs form ({name: [values]})."""
+        if path != "/api/source" or method != "GET":
+            return None
+        got = self.code((q.get("block") or [""])[0])
+        if got and got.get("parts"):
+            return 200, got
+        return 404, {"error": (got or {}).get("reason") or "no code for that block"}
 
     def _compute(self, values: dict, session=None, name: str = "session"):
         self._declare()
@@ -721,13 +986,33 @@ class Declared(Live):
 
     # -- the tier (R5) ------------------------------------------------------------------------------------
     def shown_point(self, pid: str) -> bool:
-        return not self.public or self.points.get(pid, {}).get("public", False) is True
+        """Private: every point. Public: what the profile declares (``exposure``); none by default (coarse only)."""
+        if not self.public:
+            return True
+        e = (self.exposure or {}).get("public")
+        if e == "all":
+            return pid in self.points
+        if e == "points":
+            return self.points.get(pid, {}).get("public", False) is True
+        return isinstance(e, list) and pid in e
 
-    def block_views(self, name: str, backend: str) -> list[str]:
-        """Its kind's views; on a public tier only those whose every point is public."""
+    def shown_views(self, name: str) -> list[str]:
+        """Its kind's views with data on this tier; on a public tier only those whose every point is public."""
         mine = self.params.get(name, {})
         return [v for v in self.VIEWS.get(name, []) if all(self.shown_point(p) for p in view_points(mine.get(v, {})))
                 and (not self.public or view_points(mine.get(v, {})))]
+
+    def absence(self) -> str | None:
+        """A public tier's stated absence: "not shown in this edition: <the profile's reason>", or None (a private
+        tier, or a profile that gives no reason: check (b) then counts no absence and fails)."""
+        reason = (self.exposure or {}).get("reason")
+        return f"not shown in this edition: {reason}" if self.public and reason else None
+
+    def block_views(self, name: str, backend: str) -> list[str]:
+        """The views it shows; a block whose points are all private on a public tier, under a profile that gives a
+        reason, shows one glance: its first view, stating the absence (``absence``) in its place."""
+        shown = self.shown_views(name)
+        return shown or (self.VIEWS.get(name, [])[:1] if self.absence() else [])
 
     def coarse(self, backend: str) -> set:
         return {b["name"] for b in self.chain["blocks"] if self.public and not self.block_views(b["name"], backend)}
@@ -858,8 +1143,12 @@ class Declared(Live):
             return iter(())
         backend = session.backends[self.BACKEND_BLOCK]
         play, n = session.at
-        msgs = self.capture.messages(play, self._kit_basis(backend), n, self.params,
-                                     lambda b: self.block_views(b, backend))
+        msgs = list(self.capture.messages(play, self._kit_basis(backend), n, self.params, self.shown_views))
+        why = self.absence()
+        basis = self._kit_basis(backend)
+        msgs += [(v, {"block": b["name"], "packet": n, "basis": basis, "withheld": why, "absent": True}, None)
+                 for b in self.chain["blocks"] if why and not self.shown_views(b["name"])
+                 for v in self.block_views(b["name"], backend)]
         if self.public:                        # the tapped point's id (a private-tier data attribute) stays here
             msgs = [(v, {k: x for k, x in h.items() if k != "point"}, body) for v, h, body in msgs]
         return iter(msgs)
@@ -912,6 +1201,11 @@ def main(argv=None) -> int:
     sp.add_argument("--port", type=int, default=8097)
     sp.add_argument("--rate", type=float, default=1.0, help="playback rate (packets per 0.25 s at 1)")
     sp.add_argument("--cache", type=Path, default=None, help="cache directory (default: a new temporary one)")
+    sp.add_argument("--profile", type=Path, default=None,
+                    help="a profile file whose 'exposure' declares the public points and why (default: coarse only)")
+    sp.add_argument("--public", action="store_true", help="serve the public tier (still on this host only)")
+    sp.add_argument("--source", type=Path, default=None,
+                    help="a checkout of design.source's repo at its commit: the Code listings (refused at another)")
     args = ap.parse_args(argv)
     if args.host not in LOCAL_HOSTS:
         ap.error(f"--host {args.host}: refused; the declared profile serves the private tier on "
@@ -920,13 +1214,22 @@ def main(argv=None) -> int:
     faults = declaration_faults(decl)
     if faults:
         ap.error(f"{args.chain}: " + "; ".join(faults))
-    live = Declared(args.cache or Path(tempfile.mkdtemp(prefix="radiolab-declared-")), decl)
+    exposure = json.loads(args.profile.read_text()).get("exposure") if args.profile else None
+    from .declared_code import Refused
+    try:
+        live = Declared(args.cache or Path(tempfile.mkdtemp(prefix="radiolab-declared-")), decl, exposure=exposure,
+                        source=args.source)
+    except Refused as e:
+        ap.error(f"--source: {e}")
+    if args.public:
+        live.public, live.label_ids, live.expose_errors = True, False, False
     try:
         live.open_capture(args.captures, play=args.play)
     except (NotImplementedError, ValueError) as e:            # no reader, a refused capture, an unknown play
         ap.error(str(e))
     from ..views.server import serve
-    serve(live.factory, args.host, args.port, args.rate, control=live.control, loop=True, next_run=live.next_run,
+    serve(live.factory, args.host, args.port, args.rate, control=live.control, api=live.api, loop=True,
+          next_run=live.next_run,
           notes=live.RELEASE_NOTES is not None)          # no notes apply: no /api/release, so no panel to open
     return 0
 

@@ -9,8 +9,8 @@ const SERIES = { out: 0, in: 1, out_max: 2, out_min: 3, metric: 0, lstf_autocorr
   lstf_metric: 0, flag: 2, trace: 0, trace_ref: 1 };
 const SERIES_NAMES = { in: "channel input", out: "output", out_max: "max hold", out_min: "min hold",
   lstf_autocorr: "L-STF autocorrelation",
-  lltf_xcorr: "L-LTF cross-correlation", metric: "metric",
-  lstf_metric: "delay-and-correlate metric", flag: "hardware decision bit", trace: "trace", trace_ref: "reference trace" };
+  lltf_xcorr: "L-LTF cross-correlation", metric: "detection metric",
+  lstf_metric: "delay-and-correlate metric", flag: "per-sample decision (0/1)", trace: "sample magnitude", trace_ref: "reference magnitude" };
 const STEPPED = ["flag"];   // a 0/1 decision bit: drawn as a step, never a ramp between samples
 let framePending = false;
 
@@ -22,10 +22,12 @@ function sampleRate(block) {  // the block's c64 port rate (a TX/channel stream)
 
 // A block's glance (review 3, finding 1): the first of its views (its mini, then its views in order) this backend does
 // not withhold; when it withholds every one, the first, its reason said in words in the glance's place (glance()).
+// A stated absence (this packet has none of the view) is no withholding: the glance stays on it and says its reason
+// in the node, never moving on to a view that draws nothing (visitor review 4, finding 2: a blank grey box).
 function miniView(block) {
-  const spec = S.spec[block] || {}, held = blk(block).held || {};
+  const spec = S.spec[block] || {}, held = blk(block).held || {}, stated = blk(block).absent || {};
   const list = [spec.mini, ...(spec.views || []), ...blk(block).order].filter(Boolean);
-  return list.find((v) => !held[v]) || list[0];
+  return list.find((v) => !held[v] || stated[v]) || list[0];
 }
 
 // The glance's place: the canvas, or the reason in words when the backend withholds every view of the block; the
@@ -33,11 +35,15 @@ function miniView(block) {
 function glance(block) {
   const c = Graph.mini(block);
   if (!c) return;
-  const view = miniView(block), why = view && ((blk(block).held || {})[view] || blankGrid(blk(block).views[view]));
+  // a passthrough's view (drawn over its upstream's data) whose mark this packet does not carry is a stated absence:
+  // its node says the block's reason in words, never the upstream's curve alone (visitor review 7, finding 1)
+  const view = miniView(block), v = view && blk(block).views[view], unmarked = (v && v.over && v.unmarked) || "";
+  const why = view && ((blk(block).held || {})[view] || blankGrid(v) || unmarked);
   c.dataset.view = view || "";
   let n = c.parentElement.querySelector(".mini-why");
   if (why && !n) { n = document.createElement("p"); n.className = "mini-why"; c.after(n); }
-  const absent = !!(why && (blk(block).absent || {})[view]), note = c.parentElement.querySelector(".node-note");
+  const absent = !!(why && ((blk(block).absent || {})[view] || why === unmarked));
+  const note = c.parentElement.querySelector(".node-note:not(.code-reason)");
   c.hidden = !!why;
   if (n) { n.hidden = !why; n.textContent = !why ? "" : absent ? sayAbsent(why) : `No ${view} on this backend: ${why}.`; }
   if (note) note.style.display = absent ? "none" : "";   // a stated absence alone: the kind's note says what is not there
@@ -105,8 +111,20 @@ const plot = Plots.keep(function plot(canvas, block, view, mini) {   // kept: dr
     const n = s.length ? s[0].data.length : 0, a = m && m.window ? m.window[0] : 0;
     // the header's annotations (C3): a threshold line, the decision marker(s), at sample indices on the drawn axis
     const marks = m && { threshold: m.threshold, markers: m.markers.map((k) => ({ ...k, i: k.at - a })) };
+    // the header's shaded spans (where the metric has no meaning), on the same drawn axis as the markers
+    const spans = ((m && m.spans) || []).map((k) => ({ ...k, from: k.from - a, to: k.to - a }));
     if (s.length) Plots.line(canvas, s, null, { min: a, max: a + n - 1, unit: "samples" },
-      { ...opt, span: Math.max(1, n - 1), ...(marks ? { marks } : {}), ...(m && m.y_unit ? { yUnit: m.y_unit } : {}) });
+      { ...opt, span: Math.max(1, n - 1), spans, ...(marks ? { marks } : {}), ...(m && m.y_unit ? { yUnit: m.y_unit } : {}) });
+    else Plots.fit(canvas);
+  } else if (view === "decision") {
+    // a passthrough block's marks over its upstream block's panel (0d2): that panel's series, never a copy sent here
+    const up = v && blk(v.over).views.correlation, um = up && up.marks;
+    const s = up ? seriesList(Object.assign({}, up, v.flag ? { flag: v.flag } : {})) : [];
+    const n = s.length ? s[0].data.length : 0, a = um && um.window ? um.window[0] : 0;
+    const mk = [v.marker, ...(v.markers || [])].filter(Boolean);
+    const marks = { threshold: um ? um.threshold : undefined, markers: mk.map((k) => ({ ...k, i: k.at - a })) };
+    if (s.length) Plots.line(canvas, s, null, { min: a, max: a + n - 1, unit: "samples" },
+      { ...opt, span: Math.max(1, n - 1), marks });
     else Plots.fit(canvas);
   } else if (view === "waterfall") {
     Plots.waterfall(canvas, v || [], Math.min((v || []).length || 1, knob("depth") || 96), true, zv);   // rolls up
@@ -240,18 +258,45 @@ function miniEstimates(canvas, v) {
   const px = Math.min(11, Math.floor(rh - 3));       // a stripe's label (row name, verdict word) when it fits
   ctx.font = `${px}px sans-serif`; ctx.textBaseline = "middle";
   let labelled = 0;
+  const tally = {};
   rows.forEach((r, i) => {
     const verdict = Array.isArray(v.rows) ? Plots.verdictOf(r) : "";
-    ctx.fillStyle = colour[verdict] || css("--muted");
+    // a row that says its verdict in its own words leads with the verdict word, "pass (reason)", or ends with it,
+    // "(pass)": the glance says that word and colours the stripe by it, so one word is one colour (review 2 of
+    // wlansync, F5: RTL-vs-model rows said "pass" on grey beside the truth rows' "pass" on green)
+    const ownText = typeof (r.words || {}).verdict === "string" ? r.words.verdict : "";
+    const own = /^(pass|fail) \(/.exec(ownText) || /\((\w+)\)$/.exec(ownText);
+    const said = own ? own[1] : Plots.verdictText({ ...r, why: "" }, verdict).replace(/ \(.*\)$/, "");
+    ctx.fillStyle = colour[own ? own[1] : verdict] || css("--muted");
     ctx.fillRect(2, i * rh + 1, w - 4, Math.max(1, rh - 2));
-    const text = r.name ? `${r.name} · ${Plots.verdictText({ ...r, why: "" }, verdict).replace(/ \(.*\)$/, "")}` : "";
-    if (px >= 8 && text && ctx.measureText(text).width <= w - 10) {   // never a glance text under 8 px: none
+    // a label too wide for the node (a phone's width) shortens the row name, never the verdict word: "packet start
+    // (RT… · pass"; a stripe left unlabelled said nothing at 390 px (replay page, five green bars)
+    const fits = (s) => ctx.measureText(s).width <= w - 10;
+    let text = r.name ? `${r.name} · ${said}` : "";
+    for (let k = (r.name || "").length - 1; text && !fits(text) && k > 0; k--) text = `${r.name.slice(0, k).trimEnd()}… · ${said}`;
+    if (px >= 8 && text && fits(text)) {   // never a glance text under 8 px: none
       ctx.fillStyle = css("--bg") || "#fff";
       ctx.fillText(text, 6, i * rh + rh / 2);
       labelled++;
     }
+    tally[said] = (tally[said] || 0) + 1;
   });
   canvas.dataset.labels = String(labelled);
+  // stripes too thin for a label each (five rows on a phone's node): one line over them counts the verdict words,
+  // "5 pass" or "3 pass · 2 fail", on the card's colour, so the glance is never bars with no words
+  const sp = Math.min(11, Math.floor(h - 4)), words = Object.entries(tally).map(([k, m]) => `${m} ${k}`).join(" · ");
+  canvas.dataset.summary = "";
+  if (!labelled && rows.length > 1 && Array.isArray(v.rows) && sp >= 8) {
+    ctx.font = `${sp}px sans-serif`;
+    const tw = ctx.measureText(words).width;
+    if (tw <= w - 10) {
+      ctx.fillStyle = css("--card") || "#fff";
+      ctx.fillRect((w - tw) / 2 - 4, h / 2 - sp / 2 - 3, tw + 8, sp + 6);
+      ctx.fillStyle = css("--ink") || "#000";
+      ctx.fillText(words, (w - tw) / 2, h / 2);
+      canvas.dataset.summary = words;
+    }
+  }
 }
 
 // The raster's caption (review 3, item 2): a message that draws the first n_bytes of a longer packet says so ("of":
@@ -274,15 +319,17 @@ function tileCount(v, tally) {
     : `${of} packets: ${kinds}`;
 }
 // A correlation's annotations in words (C3): the threshold, the plateau's run length and where each marker sits.
-const NORM_WORDS = { later: "Normalised by the later window's energy, so it can exceed 1 where the power rises" };
+const NORM_WORDS = { later: "Normalised by the later window's energy, so it can exceed 1 at a power edge" };
 function marksNote(m) {
   if (!m) return "";
   const parts = [m.threshold != null ? `threshold ${m.threshold}` : "",
     m.plateau != null ? `needs ${Plots.qty(m.plateau, "samples")} in a row above the threshold` : "",
-    ...m.markers.map((k) => k.said || `${k.label} at sample ${k.at}`), m.note || ""].filter(Boolean);   // said: the header's words
+    ...m.markers.map((k) => k.said || `${k.label} at sample ${k.at}`),   // said: the header's words
+    ...(m.spans || []).map((k) => `shaded from sample ${k.from} to ${k.to}: ${k.label}`), m.note || ""].filter(Boolean);
   // the declared normalisation in words (the header's norm, from the view's params)
   const norm = NORM_WORDS[m.norm] ? NORM_WORDS[m.norm] + ". " : "";
-  return (parts.length ? parts.join("; ") + ". " : "") + norm;
+  const src = m.source ? m.source.replace(/\.?$/, ". ") : "";   // a series the core computed: where from
+  return (parts.length ? parts.join("; ") + ". " : "") + norm + src;
 }
 
 // The run's flag rate under the tiles (C3), as the message states it: the page counts nothing of its own.
@@ -297,6 +344,8 @@ function rateLine(p, c, r) {
 function caption(p, block, view) {
   const c = p.querySelector(".caption");
   if (!c) return;
+  const own = (blk(block).captions || {})[view];   // a message's own caption (h.caption) wins over the kind's words
+  if (own) { c.textContent = own; return; }
   const v = blk(block).views[view];
   if (view === "spectrum" && v) {
     const keys = Object.keys(spectrumSeries(v));
@@ -304,6 +353,11 @@ function caption(p, block, view) {
     legend(c, keys.length > 1 ? keys : [], `Welch power per bin, dB; centre is DC; ${averageNote()}${held}. `);
   } else if (view === "correlation" && v && Object.keys(v).length) {
     legend(c, Object.keys(v), marksNote(v.marks), v.names);
+  } else if (view === "decision" && v) {
+    const up = blk(v.over).views.correlation;
+    legend(c, up ? Object.keys(Object.assign({}, up, v.flag ? { flag: v.flag } : {})) : [],
+      `${v.label}. ` + marksNote({ markers: [v.marker, ...(v.markers || [])].filter(Boolean), note: v.note }),
+      up && up.names);
   } else if (view === "envelope" && v) {
     const at = (v.fields || []).length ? "fields at the standard's durations (" +   // none declared: no clause
       v.fields.map((f) => `${f.name} ${Plots.num((f.end - f.start) / sampleRate(block) * 1e6, 1, "µs")}`).join(", ") + ")" : "";

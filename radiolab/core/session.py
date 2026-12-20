@@ -14,7 +14,8 @@
   sha256(input frames' bytes and meta + block name + backend + canonical JSON params); every
   output frame carries ``backend`` in its meta, so switching one block's backend changes the
   inputs of everything downstream of it and nothing upstream.
-* ``views()`` yields ``(view, header, body)`` tuples for :mod:`radiolab.views.server`.
+* ``views()`` yields ``(view, header, body)`` tuples for :mod:`radiolab.views.server`; the session header's
+  ``source`` says whether ``/api/source`` is served (the page's Code buttons).
 
 Frames on a multi-port edge carry ``meta["port"]``: the session sets it to the input port on the
 way in; a block with several outputs sets it to the output port on the way out.
@@ -47,10 +48,12 @@ ROW_KEYS = ("index", "cfg", "bytes_equal", "n_bytes", "fcs_ok", "status", "first
 
 class Session:
     def __init__(self, graph: Graph, backends: dict[str, str], cache_dir: Path,
-                 taps: dict[str, str] | None = None) -> None:
+                 taps: dict[str, str] | None = None, source: bool = False) -> None:
         """``taps`` maps a view (spectrum, constellation, correlation, packets) to the
-        ``"block.port"`` whose frames it shows; waterfall follows spectrum."""
+        ``"block.port"`` whose frames it shows; waterfall follows spectrum. ``source``: the profile serves
+        ``/api/source`` beside this session, so its header turns the page's Code buttons on (as ``Live.SOURCE``)."""
         self.graph = graph
+        self.source = bool(source)
         self.cache_dir = Path(cache_dir)
         self.taps = dict(taps or {})
         self._by_name = {b.name: b for b in graph.blocks}
@@ -257,7 +260,8 @@ class Session:
         yield ("session", {"graph": rec["graph"], "backend": self.backends[choosable[-1].name] if choosable
                            else min(used), "backends": {n: {"packets_per_s": rec["packets_per_s"] if n in used
                                                              else None} for n in offered},
-                           "throughput": {k: rec[k] for k in ("packets", "wall_s", "packets_per_s")}}, None)
+                           "throughput": {k: rec[k] for k in ("packets", "wall_s", "packets_per_s")},
+                           "source": self.source}, None)
         by_packet = {view: {f.meta["packet"]: f for f in self._outputs.get(ep, [])} for view, ep in self.taps.items()}
         series: dict[int, list[Frame]] = {}  # a correlation tap may carry several series a packet
         for f in self._outputs.get(self.taps.get("correlation", ""), []):

@@ -51,6 +51,17 @@ Other block kinds a chain may name:
 - `phase_noise` (Phase noise): a Wiener phase, increments N(0, 2 pi linewidth / fs); 0 Hz passes the samples unchanged
 - `interferer` (Interferer): a tone or band-limited noise at an offset, its power relative to the signal, on a duty cycle; duty 0 adds nothing
 
+### Wi-Fi sync (WLAN_Sync)
+
+The synchronisation front of an 802.11 receiver: find the packet, estimate and remove the carrier offset, find its first sample; each estimate judged against the truth.
+
+Its default chain (wlansync):
+
+- `source` (Source)
+- `channel` (Channel)
+- `sync` (Sync)
+- `judge` (Judge)
+
 ### Tone (`radiolab.demos.tone`)
 
 A generic demo graph: source -> channel -> rx -> compare.
@@ -68,6 +79,34 @@ Its five synthetic plays (`standard`, `formats`, `ack24_train_880`, `data_sifs_a
 This edition holds no capture reader: a declared chain served here states "no capture reader in this edition" in every block's note, and the recordings are what plays. `tests/test_declared_open.py` holds that, and each recording's digest against `data/wlansync/manifest.json`.
 
 The design's Python model and its HLS C++ are a tutorial of their own, with a testbench and routed results: [github.com/rockyco/WLAN_Sync](https://github.com/rockyco/WLAN_Sync). This repository does not carry them.
+
+### The live wlansync demo (math and RTL on your machine)
+
+`radiolab/demos/wlansync.py` is the live demo: a Source of synthetic 802.11 packets, a Channel (noise and a carrier offset), the Sync (WLAN_Sync's model, opened inside as four stages) and a Judge. It runs WLAN_Sync's own Python package from a clone, so first clone WLAN_Sync at the commit this repository's record was measured on:
+
+```sh
+git clone https://github.com/rockyco/WLAN_Sync ../WLAN_Sync
+git -C ../WLAN_Sync checkout 8ab2073
+```
+
+With that clone the page runs the math backend live (no other tool needed):
+
+```sh
+python -m radiolab.demos.wlansync serve --wlansync ../WLAN_Sync --record data/wlansync/sweep-record.json
+```
+
+The rtl backend runs on your machine. This repository ships no Verilog: you generate the RTL from WLAN_Sync's HLS C++ with AMD Vitis HLS 2025.2 (your own installation and licence) and the page runs it in Verilator 5, beside the model on the same input:
+
+```sh
+(cd ../WLAN_Sync && python -m wlansync_tutorial.hls --out build/hls)
+python -m radiolab.demos.wlansync serve --wlansync ../WLAN_Sync --record data/wlansync/sweep-record.json --rtl-local --rtl-build ../WLAN_Sync/build/hls
+```
+
+The Judge's limits come from `data/wlansync/sweep-record.json`, a sweep of the RTL against the model over SNR, CFO and packet position. They were measured on one build: WLAN_Sync 8ab2073, the 99 files whose digest the record names as `build.rtl.sha256` (92811ad5b934...; the digest is sha256 over one line per file of `build/hls/hls/syn/verilog`, in name order, `<name> <sha256 of the file>`). Your own HLS run may write other Verilog, and so another digest. The Judge's note says which: the RTL generated here matches the recorded build (the limits were measured on it), or differs from it (the limits belong to the recorded build).
+
+What cannot run is said on the page, never a crash: no clone, no Verilator, or no generated RTL in `--rtl-build` each reads as a stated absence in the Sync block's note. There is no gateway in this edition: `--rtl-origin` serves the page with that absence stated, and `--rtl-local` is the RTL route. There is no board in this edition: the page says 'no board recording in this build'.
+
+`tests/test_wlansync.py`, `tests/test_wlansync_local.py` and `tests/test_wlansync_views.py` hold the demo. The tests that need the clone, the record or a generated build read `RADIOLAB_WLANSYNC`, `RADIOLAB_WLANSYNC_RECORD` and `RADIOLAB_WLANSYNC_RTL_BUILD`, and are skipped, by name, where these are not set.
 
 ## Architecture
 
@@ -155,24 +194,32 @@ PY
 ## What is in this repository
 
 - `radiolab/core` (7 files): the flowgraph: blocks, ports, frames, the graph and the session (record, process)
-- `radiolab/flow` (9 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
+- `radiolab/flow` (13 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
 - `radiolab/views` (8 files): the view computations, the wire protocol and the view server (animate)
 - `radiolab/io` (3 files): SigMF and ZeroMQ input and output
 - `radiolab/backends` (3 files): the math backend and the reference-receiver plugin runner
-- `radiolab/demos` (31 files): the demo profiles over the core, the catalogue and the chain files
+- `radiolab/demos` (37 files): the demo profiles over the core, the catalogue and the chain files
 - `radiolab/models/wifi` (12 files): the 802.11 a/n/ac TX, channel and open receiver models (floating point)
 - `radiolab/mac80211` (7 files): the 802.11 MAC framing model
 - `web` (22 files): the browser page: chain view, block panels and views
 - `vectors` (30 files): SigMF test vectors
 - `reports` (3 files): cross-validation and throughput reports
-- `data` (9 files): recorded evidence data that the Wi-Fi demo's views replay
-- `tests` (69 files): the test suite and the boundary check
+- `data` (10 files): recorded evidence data that the Wi-Fi demo's views replay
+- `tests` (73 files): the test suite and the boundary check
 
 Everything else is listed under What is commercial; `tests/boundary.py` fails if any of it appears in the tree.
 
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.1 (2026-12-20): The live wlansync demo, and analyzer views, presets and Code on every demo
+
+- radiolab/demos/wlansync.py runs the wlansync demo live: a Source of synthetic 802.11 packets, a Channel (noise and a carrier offset), the Sync (WLAN_Sync's own Python model, from a clone the visitor makes at 8ab2073, opened inside as four stages) and a Judge.
+- Its rtl backend (--rtl-local) runs on the visitor's machine: RTL the visitor generates from WLAN_Sync's published HLS C++ with their own Vitis HLS, simulated in Verilator 5 beside the model on the same input; this repository ships no Verilog.
+- The Judge holds the RTL against the model with the limits of data/wlansync/sweep-record.json, a sweep over SNR, CFO and packet position measured on one build (its RTL digest is named); a build of another digest is said on the page to differ from the recorded one.
+- This edition has no board and no hosted RTL for wlansync: no gateway, so --rtl-origin states that absence, and the page says 'no board recording in this build'; a missing clone, Verilator or generated RTL is a stated absence in the Sync block's note, never a crash.
+- The analyzer views, the setting presets and a Code card on every block are in the neutral core, so the Wi-Fi, tone and wlansync demos all carry them.
+
 ### 0.3.0 (2026-12-18): Declared chains and the wlansync replay
 
 - A chain file can be declared: its points, kinds and views name what a design measured elsewhere, and the frames come from a capture by point id; a declared chain runs nothing.

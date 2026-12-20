@@ -97,6 +97,34 @@ def tone_graph() -> Graph:
     return g
 
 
+def listing(block: str) -> dict | None:
+    """The Code of one block (0d2: every Code request returns a listing): the function its math backend runs."""
+    import inspect
+    b = next((b for b in tone_graph().order() if b.name == block), None)
+    if b is None:
+        return None
+    fn = inspect.unwrap(b.backends["math"])
+    lines, start = inspect.getsourcelines(fn)
+    return {"title": f"{block}: the Python it runs", "parts": [{
+        "name": fn.__qualname__, "file": "radiolab/demos/tone.py", "start": start, "end": start + len(lines) - 1,
+        "code": "".join(lines)}]}
+
+
+def api(method: str, path: str, q: dict):
+    """/api/source?block=B: the block's listing. ``q`` is the server's parse_qs form ({name: [values]})."""
+    if path != "/api/source" or method != "GET":
+        return None
+    out = listing((q.get("block") or [""])[0])
+    return (200, out) if out else (404, {"error": "no code for that block"})
+
+
+def tone_session(cache: Path, packets: int, snr_db: float) -> Session:
+    """The recorded session the demo serves; its header turns Code on, as ``api`` serves every block's listing."""
+    session = Session(tone_graph(), {}, cache, taps=TAPS, source=True)
+    session.record({"source": {"packets": packets, "seed": 1}, "channel": {"snr_db": snr_db}})
+    return session
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m radiolab.demos.tone", description=__doc__.splitlines()[0])
     ap.add_argument("--packets", type=int, default=SCENARIO["source"]["packets"])
@@ -108,8 +136,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     cli.needs(ap, args, {"port": ("serve",), "rate": ("serve",)})
     cache = args.cache or Path(tempfile.mkdtemp(prefix="radiolab-tone-"))
-    session = Session(tone_graph(), {}, cache, taps=TAPS)
-    session.record({"source": {"packets": args.packets, "seed": 1}, "channel": {"snr_db": args.snr_db}})
+    session = tone_session(cache, args.packets, args.snr_db)
     rec = session.process()
     tally = {}
     for r in rec["per_packet"]:
@@ -128,7 +155,7 @@ def main(argv=None) -> int:
             session.process()
         return session.views()
 
-    serve(factory, "127.0.0.1", args.port, args.rate)
+    serve(factory, "127.0.0.1", args.port, args.rate, api=api)
     return 0
 
 

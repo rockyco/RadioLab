@@ -31,6 +31,7 @@ class Kind:
     views: tuple[str, ...] = ()
     inside: bool = False
     note: str = ""
+    declares: dict = field(default_factory=dict)  # check (a): {passthrough|reproduces: {of: X}} (radiolab.flow.copies)
 
     def knob(self, param: str) -> dict | None:
         return next((k for k in self.knobs if k["name"] == param), None)

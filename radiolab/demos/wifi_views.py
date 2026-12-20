@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..flow import analyzer
 from ..views import compute
 from . import wifi_glance as G
 from . import wifi_media as M
 from .wifi import NO_RX
 
 BYTES = 64
-WATERFALL_ROWS = 8
+WATERFALL_ROWS = analyzer.WATERFALL_ROWS
 ESTIMATES_NOTE = "The math receiver's own outputs for the latest packet."   # the estimates panel's wording, by message
 # the PPDU field boundaries at 20 MS/s (20 samples per us), from the standard's field durations (IEEE 802.11-2020
 # Table 19-6, 21-5): L-STF 8 us, L-LTF 8, L-SIG 4; HT-SIG 8, HT-STF 4, HT-LTF 4; VHT-SIG-A 8, VHT-STF 4, VHT-LTF 4,
@@ -71,10 +72,7 @@ def _frames(session, ep: str) -> dict:
     return out
 
 
-def trace_of(views: dict) -> compute.SpectrumTrace:
-    """A spectrum trace at the view knobs: the averaging count, the method and its forgetting factor."""
-    return compute.SpectrumTrace(int(views["averaging"]), views.get("average", "running"),
-                                 float(views.get("forgetting", 0.9)))
+trace_of = analyzer.trace_of        # a spectrum trace at the view knobs (the core's analyzer)
 
 
 def view_state(state: dict, views: dict) -> dict:
@@ -82,9 +80,7 @@ def view_state(state: dict, views: dict) -> dict:
     waterfall averager, the persistence counts, the constellation density): a viewer sees them build up over the
     loops, and the owner (wifi_live.Live) starts a new ``state`` when a setting changes."""
     if not state:
-        state.update(hist={k: trace_of(views) for k in ("tx", "in", "out")},
-                     wf=compute.SpectrumTrace(int(views.get("wf_averaging", 1))), pers=compute.Persistence(),
-                     dens=compute.Density())
+        state.update(**analyzer.accumulators(views, ("tx", "in", "out")), dens=compute.Density())
     return state
 
 
@@ -181,7 +177,8 @@ def messages(session, gap: int, views: dict, state: dict | None = None, media: b
             if has("mac"):
                 seqs, fragno = cells_of(sent_frames, order, k)
                 yield msg("media", "mac", frame, frame=k, frames=len(sent_frames.layout), seqs=seqs, frags=fragno,
-                          cut=sent_frames.layout[k], mpdu=len(sent[i]), say=cut_says(frame.size, seqs))
+                          cut=sent_frames.layout[k], mpdu=len(sent[i]), say=cut_says(frame.size, seqs),
+                          over="source", label="MAC TX: its MPDU cut marked on the source's image")
         out = eps["channel.out"].get(i, [None])[0]
         if out is not None and tx is not None:
             for name, v in (("in", tx.data), ("out", out.data)):

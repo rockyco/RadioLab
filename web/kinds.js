@@ -38,7 +38,7 @@ const Kinds = (() => {
     if (c.textContent !== text) c.textContent = text;
   }
 
-  const line = (cv, series, range, labels) => Plots.line(cv, series, range, labels, { leftGutter: 64 });
+  const line = (cv, series, range, labels, opt = {}) => Plots.line(cv, series, range, labels, { leftGutter: 64, ...opt });
 
   const bars = Plots.keep(function bars(cv, counts, lo, hi) {
     const [ctx, w, h] = Plots.fit(cv), m = Math.max(1, ...counts), bw = (w - 8) / counts.length;
@@ -158,6 +158,10 @@ const Kinds = (() => {
   }
 
   const every = (v) => (v.step > 1 ? `every ${v.step}th of ${v.n} values shown` : "");
+  // a sample-index axis: the core's nice ticks over the samples drawn (a thinned series's point i is sample i x step),
+  // never only its two ends
+  // ``x_unit``: the axis's unit, said on its last tick (a caption says where x = 0 is)
+  const index = (data, v) => ({ min: 0, max: Math.max(1, (data.length - 1) * (v.step || 1)), ...(v.x_unit ? { unit: v.x_unit } : {}) });
 
   // Existing plot panels keep their canvases. The caller attaches any new panels before drawing.
   function panel(v, existing) {
@@ -177,9 +181,12 @@ const Kinds = (() => {
     const wide = ["iq", "bins", "bits", "strobes", "timeline"].includes(v.kind);
     const p = existing || shell(v, wide), cv = p.querySelector("canvas") || canvas(p, v.kind === "constellation" ? 220 : 150);
     const draws = {
-      series: () => { line(cv, [{ data: v.data, color: C()[0] }], null, ["0", String(v.n - 1)]); caption(p, every(v)); },
-      iq: () => { line(cv, [{ data: v.re, color: C()[0] }, { data: v.im, color: C()[1] }], null, ["0", String(v.n - 1)]);
-        caption(p, "I (blue) and Q (pink), samples. " + every(v)); },
+      // spans [{from, to, label}] in samples, shaded on the drawn axis (point i is sample i x step); note: its words
+      series: () => { line(cv, [{ data: v.data, color: C()[0] }], null, index(v.data, v),
+        { spans: (v.spans || []).map((k) => ({ ...k, from: k.from / (v.step || 1), to: k.to / (v.step || 1) })) });
+        caption(p, [every(v), v.note].filter(Boolean).join(". ")); },
+      iq: () => { line(cv, [{ data: v.re, color: C()[0] }, { data: v.im, color: C()[1] }], null, index(v.re, v));
+        caption(p, `I (${Plots.colorName(C()[0])}) and Q (${Plots.colorName(C()[1])}), samples. ` + every(v)); },
       bins: () => { if (v.rows.length > 1) Plots.waterfall(cv, v.rows, v.rows.length);
         else line(cv, [{ data: v.rows[0], color: C()[0] }], null, ["tone 0", String(v.rows[0].length - 1)]);
         caption(p, `${v.symbols} symbol(s) x ${v.rows[0].length} active tones; rows are symbols, darker is stronger.`); },
