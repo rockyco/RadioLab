@@ -704,6 +704,9 @@ const Plots = (() => {
       return [r, v, out, code];
     });
     const shown = keys.filter((k) => k === "name" || cells.some(([, , o]) => o[k] !== ""));
+    // Narrow panels keep the displayed data columns together; only a verdict gets its own line.
+    const columns = shown.filter((k) => k !== "verdict").map((k) => k === "name" ? "minmax(0, 1.3fr)" : "minmax(0, 1fr)");
+    t.style.setProperty("--estimate-columns", columns.join(" "));
     const head = document.createElement("tr");
     shown.forEach((k) => { cell(head, "th", k).className = "est-" + k; });   // a cell names its column (style.css)
     t.append(head);

@@ -186,7 +186,7 @@ canvas.mini { height: 62px; border: 1px solid var(--line); background: var(--plo
 /* a narrow panel (a phone): name, value, reference and difference on one line, the verdict wrapped under its row */
 @container (max-width: 520px) {
   .est.rows table, .est.rows tbody { display: block; }
-  .est.rows tr { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); column-gap: 6px; }
+  .est.rows tr { display: grid; grid-template-columns: var(--estimate-columns); column-gap: 6px; }
   .est.rows th, .est.rows td { padding-right: 0; }
   .est.rows .est-verdict { grid-column: 1 / -1; }
 }

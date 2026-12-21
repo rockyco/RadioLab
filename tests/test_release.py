@@ -28,7 +28,11 @@ def test_one_version_everywhere():
     newest = R.current()
     assert newest["version"] == radiolab.__version__
     assert re.search(r'^version = "(.*)"$', (REPO / "pyproject.toml").read_text(), re.M).group(1) == radiolab.__version__
-    text = (REPO / "README.md").read_text()
+    readme = (REPO / "README.md").read_text()
+    guide = REPO / "docs/INSTALL.md"
+    text = guide.read_text() if guide.is_file() else readme
+    if guide.is_file():
+        assert "docs/INSTALL.md" in readme and radiolab.__version__ in readme
     assert text.split("held by tests/test_release.py -->\n")[1].split("<!-- /releases -->")[0] == R.notes(R.load())
 
 

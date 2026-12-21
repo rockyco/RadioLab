@@ -1,5 +1,26 @@
 [
  {
+  "version": "0.3.2",
+  "date": "2026-12-21",
+  "title": "Estimates table layout and concise documentation",
+  "changes": [
+   "Estimate tables keep their displayed name, value, reference and difference columns together when the verdict column is absent, including in narrow panels on desktop.",
+   "The public README highlights the demonstrations with screenshots and links; setup, simulation commands, architecture and the complete release history are in docs/INSTALL.md."
+  ],
+  "breaking": [],
+  "harness": "1f3cc2403fb6fc57bc05f903284a18cb3157e413",
+  "rtl_pins": {
+   "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
+  },
+  "references": {
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
+  },
+  "plain": [
+   "The synchroniser's estimates stay aligned with their references and differences in narrow panels.",
+   "The project page is a short visual introduction, with full installation and simulation instructions in a separate guide."
+  ]
+ },
+ {
   "version": "0.3.1",
   "date": "2026-12-20",
   "title": "The live wlansync demo, and analyzer views, presets and Code on every demo",
