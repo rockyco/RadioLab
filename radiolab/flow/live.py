@@ -97,18 +97,20 @@ class GlanceMissing(ValueError):
 BUILD_ID = re.compile(r"(?<![\w-])build\d+\w*(?![\w-])", re.I)   # a bitstream's build id (build72d)
 
 
-def plain_label(label: str) -> tuple[str, list[str]]:
+def plain_label(label: str, backend: str | None = None) -> tuple[str, list[str]]:
     """A run label in a visitor's words and the build ids it named: "recorded DATE: build72d on" reads "FPGA build of
     DATE on", any other build id "an FPGA build". The ids go to the label's tooltip (the header's ``label_ids``) on a
     private server only (``Live.label_ids``)."""
     ids = BUILD_ID.findall(label)
+    if backend == "rtl":        # the rtl backend is a simulation of the RTL: no FPGA took part (review of 0.3.4)
+        return BUILD_ID.sub("an RTL simulation", label), ids
     said = re.sub(r"recorded (\d{4}-\d{2}-\d{2}):? " + BUILD_ID.pattern + r" on", r"FPGA build of \1 on", label)
     return BUILD_ID.sub("an FPGA build", said), ids
 
 
 def _plain(hdr: dict, keep_ids: bool = True) -> dict:
     if hdr.get("label"):
-        hdr["label"], ids = plain_label(hdr["label"])
+        hdr["label"], ids = plain_label(hdr["label"], hdr.get("backend"))
         if ids and keep_ids:
             hdr["label_ids"] = ids
     return hdr
@@ -801,7 +803,7 @@ class Live:
                 h = {**h, "graph": mine["graph"], "knobs": mine["knobs"], "backend": "board", "board": board,
                      "stream": "replay" if self.recorded("board") else {"live": "live", "off": "off"}.get(board.get("mode"), "replay"),
                      "backends": {**mine["backends"], **h.get("backends", {})}, "views_epoch": self.views_epoch,
-                     **{k: mine[k] for k in ("refused_backends", "release", "settings_moved") if k in mine}}
+                     **{k: mine[k] for k in ("refused_backends", "release", "settings_moved", "drawn_from") if k in mine}}
                 h.pop("v", None)
                 data = protocol.encode("session", _plain({k: v for k, v in h.items() if k != "view"}, self.label_ids))
             yield data

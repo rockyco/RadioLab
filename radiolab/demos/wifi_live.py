@@ -77,6 +77,11 @@ def chain_faults(chain) -> list[str]:
     probe.REGISTRY = wifi_blocks.REGISTRY
     return probe.chain_faults(chain)
 
+# the RX constellation is the software model's under every backend (wifi_rtl, wifi_board): its caption names what it was
+# computed from where another receiver did the decoding
+DRAWN_FROM = {"rtl": "Software model, simulated input: computed from the simulated channel's output, not read from the RTL.",
+              "board": "Software model, simulated input: the sent frame through a simulated channel, not what the board received."}
+
 
 class Live(flow.Live):
     """The Wi-Fi profile over the flow core (radiolab.flow.live): its blocks, knobs, runs and views."""
@@ -447,6 +452,8 @@ class Live(flow.Live):
 
     def header_extra(self, hdr: dict, backend: str) -> None:
         hdr["frame"] = self.frame_form(backend)
+        if backend in DRAWN_FROM:
+            hdr["drawn_from"] = {"rx": {"constellation": DRAWN_FROM[backend]}}
         if self.refused_backends:
             hdr["refused_backends"] = dict(self.refused_backends)
         if self.ref is not None and backend == R.NAME:

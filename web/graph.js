@@ -189,7 +189,7 @@ const Graph = (() => {
       } else if (spec.source) {   // the block's own Python, shown inside the node: only where the profile serves it
         const c = document.createElement("button");
         c.type = "button"; c.className = "open code-toggle"; c.textContent = "</>";
-        c.title = "show this block's Python (the software model's, read-only)";
+        c.title = "show this block's code (read-only)";
         c.addEventListener("pointerdown", (e) => e.stopPropagation());
         c.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -253,12 +253,15 @@ const Graph = (() => {
     }
     if (!node) return;
     coded.forEach((n) => { if (n !== name) code(n, false); });   // one listing at a time
-    const fresh = !coded.has(name) || k.hidden;
+    const be = ($("#backend") || {}).value || "", fresh = !coded.has(name) || k.hidden || k.dataset.backend !== be;
     coded.add(name);
     if (toggle) toggle.setAttribute("aria-pressed", "true");
+    if (fresh) { k.dataset.backend = be; k.dataset.whose = ""; }
     entitle(name);
     k.hidden = false;
-    if (fresh) return Code.into($(".node-code", k), "block=" + encodeURIComponent(name));
+    if (fresh) return Code.into($(".node-code", k), "block=" + encodeURIComponent(name)).then((d) => {
+      if (d && coded.has(name) && k.dataset.backend === be) { k.dataset.whose = d.whose || ""; entitle(name); }
+    });
   }
 
   // Esc closes the listing, but first what lies over it: heard before the large view and the editor's pop-up close, while
@@ -282,6 +285,7 @@ const Graph = (() => {
     const end = () => { clearTimeout(hold); start = null; };
     const press = () => { if (start && start.touch) { end(); edit(); } };   // a long press: the editor, no select
     node.addEventListener("pointerdown", (e) => {
+      if (!pos[name]) return;      // the chain was just replaced: this node has no place, and its successor is on its way
       start = { x: e.clientX, y: e.clientY, px: pos[name].x, py: pos[name].y, moved: false, touch: e.pointerType === "touch" };
       if (start.touch) hold = setTimeout(press, HOLD_MS);
       else capturePointer(node, e.pointerId);
@@ -430,6 +434,7 @@ const Graph = (() => {
   }
 
   // whose code a listing is, from the block's own mark: the Python is always the software model's, whatever ran the block
+  // (a listing that is not the model's Python says whose it is: ``whose`` in /api/source)
   function whose(name) {
     const b = spec.blocks.find((x) => x.name === name), [made] = madeBy(b && b.basis, drawn[name] || []);
     const other = made.split("+").filter((x) => x && x !== "model");
@@ -437,14 +442,14 @@ const Graph = (() => {
   }
   function entitle(name) {
     const node = $(`.node[data-block="${name}"]`), k = $("#graph-code");
-    if (node && k && coded.has(name)) $("header b", k).textContent = `${$("header b", node).title || name}: ${whose(name)}`;
+    if (node && k && coded.has(name)) $("header b", k).textContent = `${$("header b", node).title || name}: ${k.dataset.whose || whose(name)}`;
   }
 
   const drawn = {};   // {block: the basis of each plot it shows now}, from the messages (badges)
   function made(name) {   // the block's own mark, under its title: written again when its plots or the run changes
     const el = $(`.node[data-block="${name}"] .made`), b = spec.blocks.find((x) => x.name === name);
     if (!el || !b) return;
-    entitle(name);
+    if (coded.has(name)) code(name, true);        // another backend: its own listing; else only the heading
     const [basis, words] = madeBy(b.basis, drawn[name] || []);
     if (el.dataset.basis === basis && el.textContent === words) return;
     el.dataset.basis = basis; el.textContent = words; el.hidden = !words;

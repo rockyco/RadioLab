@@ -398,3 +398,21 @@ def test_blurbs_and_captions_agree_with_each_backends_frame(tmp_path, gallery): 
             assert _data_claim(src) == form.get("data"), f"{backend}: the Source says {src!r} against {form}"
     finally:
         app.close()
+
+
+def test_a_models_plot_beside_another_receiver_names_its_input(tmp_path):
+    from radiolab.demos.wifi_live import DRAWN_FROM
+    graph = {"blocks": [{"name": "rx", "inputs": [], "outputs": [], "params": {}, "views": ["constellation"], "basis": "board"}], "edges": []}
+    def frames(_=None):                                                                            # noqa: E306
+        yield ("session", {"backend": "board", "backends": {"board": {}}, "graph": graph, "stream": "replay",
+                           "drawn_from": {"rx": {"constellation": DRAWN_FROM["board"]}}}, None)
+        for p in range(200):
+            yield ("constellation", {"block": "rx", "basis": "model", "packet": p, "shape": [2, 2], "dtype": "f32"},
+                   np.ones(4, dtype=np.float32).tobytes())
+    with page(frames, tmp_path) as (cdp, wait_for):
+        said = lambda: cdp.eval("(document.querySelector('.panel[data-block=rx][data-view=constellation] .caption') || {}).innerText") or ""      # noqa: E731
+        for width in (1280, 390):
+            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=844, deviceScaleFactor=1, mobile=width < 500)
+            wait_for(lambda: "tones" in said(), said())
+            assert said().startswith(DRAWN_FROM["board"]), said()
+            assert cdp.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth")

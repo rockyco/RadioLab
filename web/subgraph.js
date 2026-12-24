@@ -19,7 +19,7 @@ const Sub = (() => {
   // columns, never shrinks them to unreadable text; columns = min(PER_ROW, the stages, what the frame holds at MIN_K)
   const MIN_K = 0.9;
   const perRow = (count, frame) => Math.max(1, Math.min(PER_ROW, count, Math.floor((frame / MIN_K - 8) / COLW)));   // each stage's live mini-plot, as each block of the chain has one
-  let minis = {}, rtlMinis = {};
+  let minis = {}, rtlMinis = {}, made = {};     // made: the bases of a stage's views, where the profile says them
   let G = null, pos = {}, view = { x: 0, y: 0, k: 1 }, onPick = () => {}, picked = null, traced = new Set();
   let coded = null;          // the stage whose code card is open: the card sits beside that stage and follows it
   let block = null;          // the block opened
@@ -69,6 +69,7 @@ const Sub = (() => {
 
   function bases(n) {
     const b = [];
+    if (made[n.id]) return made[n.id];
     if (n.model && n.model.length) b.push("model");
     if (traced.has(n.id)) b.push("RTL");
     return b.length ? b : ["none"];
@@ -163,8 +164,9 @@ const Sub = (() => {
     el("title", {}, g).textContent = `${n.label}: ${n.function}${b[0] === "none" ? "" : `\nviews: ${b.join(", ")}`}` +
       (n.model && n.model.length ? `\nmodel taps: ${n.model.join(", ")}` : "");
     const c = el("g", { class: "sub-code-btn" + (coded === n.id ? " on" : ""), role: "button", tabindex: 0,
-      "aria-label": `${n.label}: show its Python` }, g);
+      "aria-label": `${n.label}: show its code` }, g);
     el("rect", { x: NODEW - 30, y: 5, width: 25, height: 14, rx: 3 }, c);
+    el("rect", { x: 0, y: 0, width: 0, height: 0, class: "hit" }, c);      // a finger's own area (reach)
     el("text", { x: NODEW - 17.5, y: 15, "text-anchor": "middle" }, c).textContent = "</>";
     c.addEventListener("pointerdown", (e) => e.stopPropagation());
     c.addEventListener("click", (e) => { e.stopPropagation(); code(coded === n.id ? null : n.id); });
@@ -189,8 +191,12 @@ const Sub = (() => {
 
   // the minis for one packet: {stage: {kind: line | dots | bars | bits | text, ...} | null}, drawn into the nodes
   // rtl: the stages of a held RTL trace of this packet (inside a lease): drawn under the model's, in the RTL colour
-  function setMinis(m, rtl) {
+  function setMinis(m, rtl, by) {
     minis = m || {}; rtlMinis = rtl || {};
+    const was = JSON.stringify(made);
+    made = by || {};
+    entitle();
+    if (G && JSON.stringify(made) !== was) render();      // the dots say what made the stage's plots
     document.querySelectorAll(".sub-node").forEach((g) => drawMini(g));
   }
 
@@ -269,10 +275,26 @@ const Sub = (() => {
     document.querySelectorAll(".sub-code-btn").forEach((b) => b.classList.toggle("on", b.parentNode.dataset.name === id));
     const k = card();
     k.hidden = !id;
+    k.dataset.backend = (document.getElementById("backend") || {}).value || "";
     if (!id) return;
-    k.querySelector("header b").textContent = `${label(id)}: ${Graph.whose(block)}`;
-    Code.into(k.querySelector(".node-code"), "stage=" + encodeURIComponent(id) + "&block=" + encodeURIComponent(block)).then(place);
+    k.dataset.whose = "";
+    entitle();
+    Code.into(k.querySelector(".node-code"), "stage=" + encodeURIComponent(id) + "&block=" + encodeURIComponent(block)).then((d) => {
+      if (d && coded === id) { k.dataset.whose = d.whose || ""; entitle(); }
+      place();
+    });
     place();
+  }
+
+  function entitle() {   // whose code it is; again with each run's plots, which decide the block's own words
+    const k = document.getElementById("sub-code");
+    if (coded && k) k.querySelector("header b").textContent = `${label(coded)}: ${k.dataset.whose || Graph.whose(block)}`;
+  }
+
+  // the page switched the backend: an open listing is the old one's, so the new one's is fetched (as a block's is)
+  function recode() {
+    const k = document.getElementById("sub-code");
+    if (coded && k && k.dataset.backend !== document.getElementById("backend").value) code(coded);
   }
 
   function place() {      // beside the stage: right of it if there is room, else left; inside the view
@@ -315,6 +337,10 @@ const Sub = (() => {
   function apply() {
     const w = document.getElementById("sub-world");
     if (w) w.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+    if (matchMedia("(pointer: coarse)").matches) {     // </> is drawn small: under a finger 32 screen pixels answer, at most half the tile
+      const s = Math.min(NODEW / 2, Math.max(32, 32 / view.k));
+      document.querySelectorAll(".sub-code-btn .hit").forEach((r) => { r.setAttribute("x", NODEW - s); r.setAttribute("width", s); r.setAttribute("height", s); });
+    }
     place();
   }
 
@@ -400,7 +426,7 @@ const Sub = (() => {
     const r = await fetch(api(`api/${name}/graph`), { cache: "no-store" });
     const g = await r.json();
     if (request !== openRequest) return null;
-    if (block !== name) { pos = {}; picked = null; view = { x: 0, y: 0, k: 1 }; traced = new Set(); minis = {}; rtlMinis = {}; code(null); }
+    if (block !== name) { pos = {}; picked = null; view = { x: 0, y: 0, k: 1 }; traced = new Set(); minis = {}; rtlMinis = {}; made = {}; code(null); }
     block = name; G = g;
     const svg = document.getElementById("subsvg");
     if (!svg.dataset.wired) { panzoom(svg); svg.dataset.wired = "1"; }
@@ -410,5 +436,5 @@ const Sub = (() => {
 
   function setTraced(names) { traced = new Set(names); if (G) render(); }
 
-  return { open, render, setTraced, pick, code, setMinis, setTuned, titleFit, graph: () => G, label: (id) => (G ? label(id) : id), fit: () => { view.fitted = false; render(); } };
+  return { open, render, setTraced, pick, code, recode, setMinis, setTuned, titleFit, graph: () => G, label: (id) => (G ? label(id) : id), fit: () => { view.fitted = false; render(); } };
 })();

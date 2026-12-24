@@ -323,9 +323,10 @@ def test_f10_the_ratio_tail_past_the_packet_is_shaded_and_said(tmp_path):
         first_gap = np.flatnonzero(np.diff(above) > 1)
         tail = above[first_gap[0] + 1:] if first_gap.size else []
         assert all(a <= i for i in tail), (a, tail)         # every later crossing is in the shaded span
-        assert "undefined" in h["note"] and f"already triggered at sample {t['start']}" in h["note"], h["note"]
+        assert "means nothing" in h["note"] and f"already triggered at sample {t['start']}" in h["note"], h["note"]
         v = live.stage_view(h["packet"], "detect")["views"][0]
-        assert v["spans"] == h["spans"] and h["note"] in v["note"], v
+        assert v["spans"] == h["spans"] and all(
+            part in v["note"].lower() for part in h["note"].lower().split("; ")), v
         seen += 1
     assert seen == len(live.session.caps) > 0
 
@@ -485,7 +486,7 @@ def test_r2_f3_the_inside_series_reach_sample_resolution(tmp_path):
     zoom to one L-STF period (16 samples) draws it sample by sample; never 'every 4th of 3650 values'."""
     live = _live(tmp_path)
     for stage in ("prefilter", "detect"):
-        series = [v for v in live.stage_view(0, stage)["views"] if "step" in v]
+        series = [v for v in live.stage_view(0, stage)["views"] if "step" in v and v["kind"] != "lines"]     # a spectrum has bins
         assert series, stage
         for v in series:
             assert v["step"] == 1 and len(v.get("re", v.get("data", []))) == v["n"], (stage, v["step"], v["n"])

@@ -65,16 +65,16 @@ VIEWS = {"source": ["envelope", *analyzer.VIEWS], "channel": [*analyzer.VIEWS, "
 ABOUT = ("The synchronisation front of WLAN_Sync (github.com/rockyco/WLAN_Sync): it finds the packet, estimates and "
          "removes the carrier offset and finds the packet's first sample.")
 STAGES = {
-    "nodes": [
-        {"id": "prefilter", "layer": "sync", "label": "Prefilter",
+    "nodes": [                              # model: the stage's values in words (its dot: the model computes its plots)
+        {"id": "prefilter", "model": ["the filtered samples"], "layer": "sync", "label": "Prefilter",
          "function": "A low-pass FIR keeps the occupied band; its group delay shifts every index after it", "clause": None},
-        {"id": "detect", "layer": "sync", "label": "Detect",
+        {"id": "detect", "model": ["the detector's ratio and trigger"], "layer": "sync", "label": "Detect",
          "function": "The short training field repeats every 16 samples: the lag-16 autocorrelation over its window's "
                      "power stays above 0.5 for 32 samples and the packet is found", "clause": "17.3.3"},
-        {"id": "estimate", "layer": "sync", "label": "Estimate",
+        {"id": "estimate", "model": ["the correlation and the estimates"], "layer": "sync", "label": "Estimate",
          "function": "Coarse CFO from the short field's lag-16 phase; the packet start from the cross-correlation "
                      "with the long training field; fine CFO from its lag-64 phase", "clause": "17.3.3"},
-        {"id": "output", "layer": "sync", "label": "Output",
+        {"id": "output", "model": ["the corrected samples"], "layer": "sync", "label": "Output",
          "function": "The samples from the packet start with the estimated offset removed", "clause": "17.3.3"}],
     "edges": [{"src": "prefilter", "dst": "detect"}, {"src": "detect", "dst": "estimate"},
               {"src": "estimate", "dst": "output"}],
@@ -156,6 +156,8 @@ class Wlansync(SettingPresets, Live):
             self.record, self.no_record = None, str(e)
         if self.V is not None and self.V.WINDOW != WINDOW:
             raise RuntimeError(f"WLAN_Sync's window is {self.V.WINDOW}, this profile draws {WINDOW}")
+        self.packet_n = 0 if self.V is None else int(self.V.packet(self.V.REQUEST["mbps"], self.V.REQUEST["length"],
+                                                                   np.random.default_rng(0)).size)
         super().__init__(cache_dir, values, board)
         self._build()
 
@@ -242,8 +244,20 @@ class Wlansync(SettingPresets, Live):
                              + self._bands())
 
     def _bands(self) -> str:
-        what = {0: "a whole packet"}
-        return "; ".join(f"{lo}..{hi}: {what.get(c) or J.outcome(c)}" for lo, hi, c in J.offered(self.record))
+        out, whole = [], WINDOW - self.packet_n        # the last start whose packet ends inside the window
+        for lo, hi, c in J.offered(self.record):
+            if c != 0:
+                left = (f"the packet runs past the end of the window, and fewer than the {self.l0.SEARCH_LEN} samples needed "
+                        "to find its start follow the trigger: it is refused" if c == 2 else
+                        "too little of the packet is left to trigger on: " + J.outcome(c)) if self.l0 else J.outcome(c)
+                out.append(f"{lo}..{hi}: {left}")
+                continue
+            if lo <= whole:
+                out.append(f"{lo}..{min(hi, whole)}: the whole packet is inside the {WINDOW}-sample window")
+            if hi > whole:
+                out.append(f"{max(lo, whole + 1)}..{hi}: the window cuts off the packet's end, but enough is left to find it: its "
+                           "start is still found")
+        return "; ".join(out)
 
     # -- the knobs ----------------------------------------------------------------------------------------------
     def knobs(self, backend: str) -> dict:
@@ -328,8 +342,8 @@ class Wlansync(SettingPresets, Live):
         if res["state"] != "ok":
             return f"RTL: {res['plain']}."
         who = self._words("who", "the server")
-        same = {True: f"{who} ran the same input as this page (digest match)",
-                False: f"{who} ran a DIFFERENT input from this page (digest mismatch)"}[res["same_input"]]
+        same = {True: f"{who} was given exactly the input this page shows",
+                False: f"{who} was given a DIFFERENT input from the one this page shows"}[res["same_input"]]
         return f"RTL: {self._words('words', RTL_WORDS)}; {same}."
 
     def header_extra(self, hdr: dict, backend: str) -> None:
@@ -368,13 +382,12 @@ class Wlansync(SettingPresets, Live):
             for view, extra, arr in analyzer.messages(x, views, state[block]):
                 yield msg(view, block, arr, **extra)
         cfo = truth["cfo_hz"]
+        every = [WV.tones(c["rx"], c["truth"]["start"]) for c in session.caps]    # one axis for the run's packets
         yield WV.tones_msg("channel", n, "model", WV.tones(cap["rx"], truth["start"]),
                           "no packet sent" if truth["start"] is None else "the window ends inside the long field",
-                          title="L-LTF tones, CFO in",
+                          title="L-LTF tones, CFO in", extent=WV.extent(*every),
                           caption=f"The long training field's 52 tones as the Channel delivers them: the FFT of each of its "
-                                  f"two 64-sample symbols at the packet's true start, 1 = their RMS. The CFO "
-                                  f"({cfo / 1e3:g} kHz) turns the second symbol {WV.turn_deg(cfo):.0f} degrees from the "
-                                  "first and leaks each tone into its neighbours.")
+                                  f"two 64-sample symbols at the packet's true start, 1 = their RMS. {WV.cfo_words(cfo)}")
         ratio = t.get("ratio")
         if ratio is None or ratio.size < 2:
             yield ("correlation", {"block": "sync", "packet": n, "basis": "model", "t": n,
@@ -385,7 +398,7 @@ class Wlansync(SettingPresets, Live):
                   "marker": {"of": "detect", "name": "trigger"}}
             hdr = correlation_header(vp, at=t.get("start"), drawn=int(ratio.size))
             spans, why = self._past_end(t, truth, int(ratio.size))
-            notes = [f"no trigger: {t['refused']}" if t.get("start") is None else "", why]
+            notes = [f"no trigger: {t['refused']}" if t.get("start") is None else self._early(t, truth), why]
             hdr.update(spans=spans, **({"note": "; ".join(filter(None, notes))} if any(notes) else {}))
             yield msg("correlation", "sync", ratio, **hdr)
         rtl = getattr(session, "rtl", None)
@@ -447,11 +460,15 @@ class Wlansync(SettingPresets, Live):
                                 "withheld": f"the RTL found no packet ({row['model_status_text'] or row['status']})"},
                    None)
         j, m = cap["judge_rtl"], cap["judge"]
-        rows = j["rows"] + [{**r, "name": f"model: {r['name']} vs truth"} for r in m["rows"]]
+        rows = [{**r, "basis": "RTL"} for r in j["rows"]] + [
+            {**r, "basis": "model", "name": f"{r['name']} (model vs {'expected' if r['name'] == 'outcome' else 'truth'})"}
+            for r in m["rows"]]
+        made = [b for b in ("RTL", "model") if any(r["basis"] == b for r in rows)]
         if not rows:
             rows = [{"name": "verdict", "unit": "", "value": None, "reference": None, "verdict": j["verdict"],
                      **({"why": j["why"]} if j["why"] else {})}]
         yield ("estimates", {"block": "judge", "packet": n, "basis": "RTL", "t": n, "rows": rows,
+                             **({"bases": made} if len(made) > 1 else {}),
                              "verdict": j["verdict"], "tolerance": j["tolerance"],
                              **({"why": j["why"]} if j["why"] else {})}, None)
 
@@ -475,10 +492,20 @@ class Wlansync(SettingPresets, Live):
         trig = t.get("start")
         done = (f"the detector already triggered at sample {trig}" if trig is not None and trig < a
                 else f"the trigger at sample {trig} falls in it" if trig is not None else "")
-        why = (f"the packet's last sample is {e}: from sample {a} the later window, whose power divides, reaches past "
-               f"it and from {e - p + 1} holds no signal, so the ratio there is undefined (it divides by noise, not "
-               "the packet) and may cross the threshold" + (f"; {done}" if done else ""))
+        why = (f"the packet's last sample is {e}: from sample {a} the {w} samples whose power the detector divides "
+               f"by run past it, and from {e - p + 1} they hold only noise, so the ratio there means nothing and may "
+               "cross the threshold" + (f"; {done}" if done else ""))
         return [{"from": a, "to": size - 1, "label": "window past the packet's end"}], why
+
+    def _early(self, t: dict, truth: dict) -> str:
+        """Why the trigger lies before the packet's first sample: ratio[n] is taken over y[n .. n + p + w - 1], so its
+        window meets the packet before n does; "" when the trigger is not explained by that."""
+        span = self.l0.SHORT_PERIOD + self.l0.DETECT_WINDOW
+        lead = 0 if truth["packet"] is None or t.get("start") is None else truth["packet"] - t["start"]
+        if not 0 < lead < span:
+            return ""
+        return (f"the trigger is {lead} sample{'' if lead == 1 else 's'} before the packet's first, as it should be: the "
+                f"ratio at a sample is taken over the {span} samples from it on, so it rises while the packet is still ahead")
 
     @staticmethod
     def _unjudged(truth: dict) -> str:
@@ -510,11 +537,17 @@ class Wlansync(SettingPresets, Live):
         return out
 
     @staticmethod
-    def _correlation_note(t: dict, g) -> str:
+    def _correlation_note(t: dict, g, field: int) -> str:
         """The estimate correlation's caption (review 2, F4): where x = 0 is, its unit, and what its peak says."""
         pk = int(np.argmax(g)) if g.size else None
-        tail = "" if pk is None else (f"; its highest peak, at x = {pk}, is a long training symbol, from which the packet "
-                                      f"start lies {t.get('timing')} samples after the trigger")
+        at = None if t.get("timing") is None else t["timing"] + WV.LTF_AT      # where the sync puts the field's first sample
+        tail = "" if pk is None or at is None else (
+            (f"; its highest peak, at x = {pk}, is where" if pk == at else
+             f"; its highest peak is at x = {pk}; the sync took x = {at}, where")
+            + f" the whole {field}-sample long training field lines up: x = {at} is its first sample, its guard interval "
+              f"included, and its first 64-sample symbol starts {WV.LTF_SYMBOLS[0] - WV.LTF_AT} samples later, at "
+              f"x = {at + WV.LTF_SYMBOLS[0] - WV.LTF_AT} ({CLAUSE}). The packet starts {WV.LTF_AT} samples before the "
+              f"field, {t['timing']} samples after the trigger")
         return (f"x: samples after the trigger (x = 0 is sample {t.get('start')}, counted after the prefilter); "
                 "y: the squared correlation with the long training field, 1 at its peak" + tail)
 
@@ -536,7 +569,7 @@ class Wlansync(SettingPresets, Live):
         q = {k: (v[0] if isinstance(v, list) else v) for k, v in query.items()}
         if (method, path) == ("GET", "/api/source"):
             out = WV.listing(q.get("block", ""), self.values["sync"].get("backend", "math"), self.V, self.l0,
-                             self._root())
+                             self._root(), q.get("stage"))
             return (200, out) if out else (404, {"error": "no code for that block"})
         if method != "GET" or not path.startswith("/api/sync/"):
             return None
@@ -577,15 +610,21 @@ class Wlansync(SettingPresets, Live):
         t = self._cap(packet)
         views = []
         if stage == "prefilter" and "y" in t:
+            views.append(WV.filter_view(self.l0.TAPS, t["x"], t["y"]))
             re_, step = self._thin(t["y"].real)
             views.append({"kind": "iq", "basis": "model", "title": "prefiltered samples", "re": re_,
                           "im": self._thin(t["y"].imag)[0], "n": int(t["y"].size), "step": step})
         elif stage == "detect" and "ratio" in t:
             d, step = self._thin(t["ratio"])
-            spans, why = self._past_end(t, self.session.caps[packet]["truth"], int(t["ratio"].size))
+            truth = self.session.caps[packet]["truth"]
+            spans, why = self._past_end(t, truth, int(t["ratio"].size))
+            early = self._early(t, truth)
+            said = ([early[0].upper() + early[1:] + "."] if early else []) + ([f"Shaded: {why}."] if why else [])
             views.append({"kind": "series", "basis": "model", "title": "lag-16 autocorrelation over power",
                           "data": d, "n": int(t["ratio"].size), "step": step, "spans": spans,
-                          **({"note": f"Shaded: {why}."} if why else {})})
+                          "marks": {"threshold": self.l0.DETECT_THRESHOLD, "markers": [] if t.get("start") is None else
+                                    [{"at": int(t["start"]), "label": f"trigger {t['start']}"}]},
+                          **({"note": " ".join(said)} if said else {})})
             views.append({"kind": "table", "basis": "model", "title": "detector",
                           "rows": [["threshold", self.l0.DETECT_THRESHOLD], ["run", f"{self.l0.DETECT_RUN} samples"],
                                    ["trigger", t.get("start", "none")]]})
@@ -595,7 +634,7 @@ class Wlansync(SettingPresets, Live):
             views.append({"kind": "series", "basis": "model",
                           "title": "correlation power with the long training field (1 = its peak)",
                           "data": d, "n": int(g.size), "step": step, "x_unit": "samples",
-                          "note": self._correlation_note(t, g)})
+                          "note": self._correlation_note(t, g, int(self.l0.long_training_field().size))})
             views.append(self._estimate_grid(t, self.session.caps[packet]["truth"]))
         elif stage == "output" and "out" in t:
             o = t["out"][:SHOWN_OUT]
@@ -627,7 +666,8 @@ class Wlansync(SettingPresets, Live):
             a = src[s]
             out[s] = ({"kind": "line", "y": self._thin(a, 64)[0]} if a is not None and a.size > 1 else
                       {"kind": "text", "t": f"refused: {t['refused']}"})
-        return {"packet": packet, "minis": out, "rtl": {}, "held": []}
+        made = {"output": ["RTL", "model"]} if (self.session.caps[packet].get("rtl") or {}).get("samples_rtl") else {}
+        return {"packet": packet, "minis": out, "rtl": {}, "held": [], "made": made}      # made: a stage's bases, its views'
 
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
@@ -661,6 +701,8 @@ def main(argv=None) -> int:
     sp.add_argument("--rtl-local", action="store_true", help="run the RTL on this machine (Verilator); needs --rtl-build")
     sp.add_argument("--rtl-build", type=Path, default=None,
                     help="the build directory wlansync_tutorial.hls --out wrote (its RTL in hls/syn/verilog)")
+    sp.add_argument("--rtl-gallery", type=Path, default=None,
+                    help="recorded RTL runs in place of an RTL (wlansync_public record writes such a file)")
     catalogue.add_argument(sp)
     args = ap.parse_args(argv)
     if args.host not in LOCAL_HOSTS:
@@ -668,8 +710,8 @@ def main(argv=None) -> int:
     page = catalogue.page(ap, args.demos, Wlansync.DEMO)
     rtl, no_rtl = None, NO_RTL
     cache = args.cache or Path(tempfile.mkdtemp(prefix="radiolab-wlansync-"))
-    if args.rtl_local and args.rtl_origin:
-        ap.error("--rtl-local and --rtl-origin: refused together; the page runs one RTL")
+    if sum(map(bool, (args.rtl_local, args.rtl_origin, args.rtl_gallery))) > 1:
+        ap.error("--rtl-local, --rtl-origin and --rtl-gallery: refused together; the page has one RTL")
     if args.rtl_build is not None and not args.rtl_local:
         ap.error("--rtl-build needs --rtl-local")
     if args.rtl_local:
@@ -689,8 +731,11 @@ def main(argv=None) -> int:
             rtl = client                 # unreachable: rtl is offered, each run says why and tries again
         else:
             no_rtl = f"the hosted RTL at {args.rtl_origin} is not available: {R.plain(state)}"
-    live = Wlansync(cache, wlansync=args.wlansync,
-                    record=args.record, rtl=rtl, no_rtl=no_rtl)
+    if args.rtl_gallery:
+        from .wlansync_public import recorded_live
+        live = recorded_live(cache, args.rtl_gallery, args.wlansync, args.record)
+    else:
+        live = Wlansync(cache, wlansync=args.wlansync, record=args.record, rtl=rtl, no_rtl=no_rtl)
     from ..views.server import serve
     serve(live.factory, args.host, args.port, args.rate, control=live.control,
           api=lambda m, p, q: page.api(m, p) or live.api(m, p, q), loop=True, next_run=live.next_run, notes=False)

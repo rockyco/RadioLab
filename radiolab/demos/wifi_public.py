@@ -268,7 +268,6 @@ def main(argv=None) -> int:
         return record_gallery(args)
     if args.cmd == "render-board":
         return render_board(args)
-    demos = catalogue.page(s, args.demos, Live.DEMO)          # a bad --demos stops here, before any load
     gallery = json.loads(args.gallery.read_text()) if args.gallery else None
     root = args.cache or Path(tempfile.mkdtemp(prefix="radiolab-public-"))
     root.mkdir(parents=True, exist_ok=True)
@@ -276,10 +275,18 @@ def main(argv=None) -> int:
     visitors = Visitors(lambda vid: PublicApp(root, gallery, args.board, chain=chain), max_visitors=args.max_visitors,
                         session_s=args.session_lifetime, stream_idle_s=args.stream_idle_s,
                         max_sets=args.max_sets)
-    print(json.dumps({"gallery_points": len(gallery["runs"]) if gallery else 0, "board": bool(args.board)}),
+    mounts = {}
+    # beside the gallery, with no option of its own: the unit's command stays one that the release before also takes
+    beside = args.gallery.parent / "wlansync" if args.gallery else None
+    if beside is not None and (beside / "gallery.json").is_file():
+        from . import wlansync_public
+        mounts = wlansync_public.mount(beside, root, visitors)
+    demos = (catalogue.page(s, args.demos, Live.DEMO) if args.demos or not mounts else      # a bad --demos stops here
+             catalogue.Page(Live.DEMO, [{"id": at.strip("/"), "url": at.strip("/") + "/"} for at in mounts]))
+    print(json.dumps({"mounts": sorted(mounts), "gallery_points": len(gallery["runs"]) if gallery else 0, "board": bool(args.board)}),
           file=sys.stdout, flush=True)
     serve(None, "127.0.0.1", args.port, args.rate, loop=True, visitors=visitors, updates=args.updates_from,
-          demos=demos, front=FRONT, moved=front.moved_from(FRONT.site), **server.options(args))
+          demos=demos, front=FRONT, moved=front.moved_from(FRONT.site), mounts=mounts, **server.options(args))
     return 0
 
 

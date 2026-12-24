@@ -23,6 +23,7 @@ from . import wifi_media as M
 
 MODELS = Path(__file__).resolve().parents[1] / "models" / "wifi"
 MACL, APP_LAB, APP_LINK, APP_RAW = "802.11 MAC", "app: lab app header", "app: P2V image-link v2", "app: random data"
+FRAMED_PRESET = "mac_fragmentation"      # the public preset whose run sends 802.11 frames
 LAYERS = {"MAC": MACL, "LLC-SNAP": "LLC/SNAP", "IPv4": "IPv4", "UDP": "UDP"}
 COLUMNS = ["field", "value", "bits/octets", "layer"]
 NAMES = {"duration": "Duration/ID", "addr1": "Address 1 (RA)", "addr2": "Address 2 (TA)", "addr3": "Address 3",
@@ -251,7 +252,17 @@ class StageBlock:
             if s not in out:
                 out[s] = ({"kind": "text", "t": "the received bytes are not returned"} if self._held(run, s, packet)
                           else self._mini(run, s, packet))
-        return {"packet": packet, "minis": out, "rtl": {}, "held": []}
+        return {"packet": packet, "minis": out, "rtl": {}, "held": [], **({"hint": h} if (h := self._hint(out)) else {})}
+
+    def _hint(self, out: dict) -> str:
+        """Where a visitor sees more of the stages at work, when this run leaves most of them unused: the preset that
+        sends 802.11 frames (nothing when this server has no such preset)."""
+        idle, preset = sum("unused" in m for m in out.values()), self.live.presets().get(FRAMED_PRESET)
+        if 2 * idle <= len(out) or preset is None:
+            return ""
+        return (f"{idle} of these {len(out)} stages have nothing to do in this run: it sends bare data, without 802.11 "
+                f"frames. The preset “{json.loads(Path(preset).read_text())['title']}” above the chain sends frames, "
+                "and uses more of them.")
 
     def _mini(self, run, stage, packet) -> dict:
         raise NotImplementedError

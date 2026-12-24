@@ -54,7 +54,7 @@ const ChainPresets = (() => {
       : "a chain or settings of your own: pick a preset to run it";
     sel.disabled = busy;
     const m = say();   // the bar names a preset only while the list shows that one
-    if (alone && !busy && m && typeof S === "object" && (S.header || {}).unit) {   // said on the page too: a phone has no tooltip
+    if (alone && !busy && m) {   // said on the page too: a phone has no tooltip
       if (!m.classList.contains("err")) m.textContent = p ? p.description : "";
       return;
     }
@@ -92,6 +92,24 @@ const ChainPresets = (() => {
     return r;
   }
 
+  // The recorded settings nearest to one that was not recorded (the session header's ``nearest``): a button each, by
+  // mouse or tap, that runs the recording's own settings; none, and the row is gone.
+  function nearest(list) {
+    const bar = $("#preset-bar");
+    if (!bar) return;
+    $("#ps-near")?.remove();
+    if (!list || !list.length) return;
+    const box = document.createElement("span");
+    box.id = "ps-near"; box.className = "ge-msg"; box.append("Not recorded at this setting. Show the recording at: ");
+    for (const n of list) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "near"; b.textContent = n.label;
+      b.addEventListener("click", () => pick(n.name));
+      box.append(b, " ");
+    }
+    bar.append(box); bar.hidden = false;
+  }
+
   function init() {
     const sel = $("#ge-preset");
     if (!sel) return;
@@ -111,5 +129,5 @@ const ChainPresets = (() => {
   }
 
   init();
-  return { load, sync, streaming, standalone, pick, busy: () => busy, list: () => (list ? list.map((p) => ({ ...p })) : null) };
+  return { load, sync, streaming, standalone, nearest, pick, busy: () => busy, list: () => (list ? list.map((p) => ({ ...p })) : null) };
 })();

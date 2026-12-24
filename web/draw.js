@@ -406,6 +406,8 @@ function caption(p, block, view) {
       : v.symbols != null
         ? `The ${v.symbols} equalised data tones since the settings last changed, every one drawn; a 2-D histogram once there are more than the point view can show.`
         : v.label || Words.say("Equalised data tones of the latest packet.");
+    const from = (((S.header || {}).drawn_from || {})[block] || {})[view];      // what a model's plot beside another receiver was computed from
+    if (from) c.textContent = `${from} ${c.textContent}`;
   } else if (view === "media" && v) {
     c.textContent = Media.caption(v);
   } else if (!v && (ACCUMULATED.includes(view) || DRAWN.includes(view))) {

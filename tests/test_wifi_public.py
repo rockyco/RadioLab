@@ -443,3 +443,17 @@ def test_the_public_headers_name_no_build_id_and_no_internal_service(tmp_path, g
             assert any(re.search(r"\bRTL run\b", w) for w in words) or backend == "board"
     finally:
         app.close()
+
+
+def test_the_rx_constellation_names_its_input_where_the_model_did_not_decode(tmp_path):
+    from radiolab.demos.wifi_live import DRAWN_FROM
+    live = P.PublicApp(tmp_path, None, None).live
+    said = {}
+    for be in ("math", "rtl", "board"):
+        hdr = {"backends": {be: {}}}
+        live.header_extra(hdr, be)
+        said[be] = hdr.get("drawn_from")
+    assert said["math"] is None
+    assert "simulated channel" in said["rtl"]["rx"]["constellation"] and "not read from the RTL" in DRAWN_FROM["rtl"]
+    assert "not what the board received" in said["board"]["rx"]["constellation"]
+    assert all(w.startswith("Software model, simulated input:") for w in DRAWN_FROM.values())

@@ -1,5 +1,38 @@
 [
  {
+  "version": "0.3.4",
+  "date": "2026-12-24",
+  "title": "The Wi-Fi sync demo beside the Wi-Fi link",
+  "changes": [
+   "The public server (radiolab.demos.wifi_public) serves the wlansync demo at /wlansync/ beside the Wi-Fi demo at /, when a wlansync folder with its data lies beside the --gallery file; without one the page is as before.",
+   "On that page WLAN_Sync's own Python model (commit 8ab2073) runs on the server for each visitor; the rtl backend is a gallery recorded from a simulation of the RTL built from WLAN_Sync's HLS C++. A setting that was not recorded says so and names the nearest ones. There is no board backend.",
+   "python -m radiolab.demos.wlansync_public record makes such a gallery; it keeps what the RTL returned and the SHA-256 of its input, and a recording of another input is never drawn beside the model.",
+   "One visitor registry serves both demos: a visitor with both open holds one place, one stream limit and one compute slot.",
+   "A Code listing that is not the model's Python says whose it is (the sync demo's RTL listing is its HLS C++ top function), and follows a change of backend.",
+   "Under a recorded RTL or board run the caption of the RX constellation says it is the software model's and what it was computed from.",
+   "Inside the Sync block of the sync demo, each stage's Code opens the functions of that stage: WLAN_Sync's Python under math, its HLS C++ (hls/src/sync_*.cpp) under rtl.",
+   "Where a setting was not recorded, the sync demo's page has a button for each of the nearest recorded ones; it runs that recording.",
+   "A public server's session header carries top_rate (8), and the page's Speed list ends there; the server never played faster.",
+   "On a phone the way back to the graph stands in the page and covers no plot or code; on a touch screen the small buttons of the graph and the stages answer on at least 32 pixels.",
+   "The sync demo says why the trigger lies before the packet, what parts a found packet position from a refused one, and what the offset does to the tones only when there is an offset.",
+   "A stage's Code left open follows a change of backend. Marker labels in the plots lie on a clear box. The receiving MAC names the preset that uses more of its stages."
+  ],
+  "breaking": [],
+  "harness": "3d27b88820dc46c9dc93894bc8c9c9c6d144005b",
+  "rtl_pins": {
+   "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
+  },
+  "references": {
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
+  },
+  "plain": [
+   "A second demo, Wi-Fi sync: how a receiver finds a packet and its frequency offset. Choose it in the Demo menu.",
+   "Its receiver model runs on our server. Its RTL results are recorded simulations of the open WLAN_Sync design.",
+   "There is no FPGA board result for the new demo yet, and the page says so.",
+   "The receiver's constellation under a recorded run now says what it was computed from."
+  ]
+ },
+ {
   "version": "0.3.3",
   "date": "2026-12-24",
   "title": "A link that comes back by itself, and controls and presets that do what they say",

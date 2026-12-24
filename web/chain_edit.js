@@ -442,8 +442,12 @@ const ChainEdit = (() => {
   // The registry, once the server answers for this visitor: a public server makes the visitor's session when its
   // stream opens, so the first asks may come too early (tried again, 1 s to 8 s apart). A 200 without kinds is a
   // profile without a registry: no editor.
+  let early = 0;
   async function kindsOnce(tries = 0) {
     if (typeof S !== "undefined" && S.header && S.header.chain_edit === false) return;   // the header says: no editor
+    // before the session header there is no session to ask: a public server would answer 404 (a page whose stream does
+    // not open asks after 10 s all the same)
+    if (typeof S !== "undefined" && !S.header && early++ < 40) { setTimeout(() => kindsOnce(tries), 250); return; }
     let st = 0, r = {};
     try { [st, r] = await call("api/chain/kinds"); } catch (e) { st = 0; }
     if (st === 200) {

@@ -22,6 +22,9 @@ and one peer holds at most ``max_per_peer`` streaming ids. Two is accepted for a
 its third visitor is told so (``PEER``) while the other places stay open to other addresses; a higher cap would let
 one address take half or more of ``max_visitors`` (the 2026-12-15 review, fix 5).
 An id is only a key: it grants nothing beyond its own demo session.
+A server of several demos (``server.Mount``) shares ONE registry: ``seat(name, make)`` is its face for a further demo. A
+visitor keeps one place, one lifetime, one stream limit, one change limit and one compute slot over all of them, and an
+app per demo it opened, each stopped when its own last stream closes.
 """
 from __future__ import annotations
 
@@ -49,7 +52,8 @@ class Visitors:
     def __init__(self, make: Callable[[str], object], max_visitors: int = 8, max_streams: int = 2,
                  idle_s: float = 600.0, max_sets: int = MAX_SETS, per_s: float = 10.0, session_s: float = SESSION_S,
                  max_per_peer: int = 2, stream_idle_s: float | None = None) -> None:
-        self.make, self.max_visitors, self.max_streams = make, max_visitors, max_streams
+        self.makes = {None: make}             # demo -> its app's maker; None is the server's own demo
+        self.max_visitors, self.max_streams = max_visitors, max_streams
         self.stream_idle_s = stream_idle_s    # None: the server's IDLE_S (a private audit instance passes a longer one)
         self.session_s, self.max_per_peer = session_s, max_per_peer
         self.idle_s, self.max_sets, self.per_s = idle_s, max_sets, per_s
@@ -112,7 +116,8 @@ class Visitors:
             if (now - seen >= self.idle_s or now - v["born"] >= self.session_s
                     or (need_room and len(self.apps) >= self.max_visitors)):
                 v["gone"].set()                    # a change it still runs stops (core.cancel)
-                out.append(self.apps.pop(vid)["app"])
+                gone = self.apps.pop(vid)
+                out += [a for a in (gone["app"], *gone["more"].values()) if a is not None]
         return out
 
     @staticmethod
@@ -123,7 +128,12 @@ class Visitors:
                 if fn:
                     fn()
 
-    def acquire(self, vid: str, peer: str | None = None):
+    def seat(self, demo: str, make: Callable[[str], object]) -> "Seat":
+        """This registry's face for a further demo of the same server, its apps built by ``make``."""
+        self.makes[demo] = make
+        return Seat(self, demo)
+
+    def acquire(self, vid: str, peer: str | None = None, demo: str | None = None):
         """The visitor's app with one more open stream, or None (busy, too many streams of this visitor or of its
         ``peer``, or its session's lifetime is up)."""
         now = time.monotonic()
@@ -138,20 +148,31 @@ class Visitors:
                 if v is None:
                     v = self.apps[vid] = {"app": None, "streams": 0, "seen": now, "sets": deque(),
                                           "build": threading.Lock(), "born": self._born(peer, now), "peer": peer,
-                                          "gone": threading.Event(), "slot": threading.Lock(), "open": [], "asked": 0}
+                                          "gone": threading.Event(), "slot": threading.Lock(), "open": [], "asked": 0,
+                                          "more": {}, "playing": {}}
                 v["streams"] += 1
+                v["playing"][demo] = v["playing"].get(demo, 0) + 1
                 v["seen"] = now
         self._close(closing)
         if v is None:
             return None
         with v["build"]:                           # built outside the registry lock: building runs the first session
-            if v["app"] is None:
+            app = self._app(v, demo)
+            if app is None:
                 try:
-                    v["app"] = self.make(vid)
+                    app = self.makes[demo](vid)
                 except Exception:
-                    self.release(vid)
+                    self.release(vid, demo=demo)
                     raise
-        return v["app"]
+                if demo is None:
+                    v["app"] = app
+                else:
+                    v["more"][demo] = app
+        return app
+
+    @staticmethod
+    def _app(v: dict, demo: str | None):
+        return v["app"] if demo is None else v["more"].get(demo)
 
     def _own_place(self, vid: str, now: float) -> None:
         """Where ``vid`` streams at its limit: close its oldest stream (one that ``opened``) and wait until its place is
@@ -184,8 +205,8 @@ class Visitors:
                 v["open"].append({"close": close, "closing": False})
                 self.changed.notify_all()
 
-    def release(self, vid: str, close: Callable[[], None] | None = None) -> None:
-        """One stream of the visitor closed; with its last, the app stops computing (``cancel``) until it streams again."""
+    def release(self, vid: str, close: Callable[[], None] | None = None, demo: str | None = None) -> None:
+        """One stream of the visitor closed; with a demo's last, that demo's app stops computing (``cancel``) until it streams again."""
         with self.lock:
             v = self.apps.get(vid)
             if v is None:
@@ -194,20 +215,21 @@ class Visitors:
             v["open"] = [s for s in v["open"] if s["close"] is not close]
             self.changed.notify_all()
             v["seen"] = time.monotonic()
-            idle = v["streams"] == 0
-        stop = getattr(v["app"], "cancel", None) if idle else None
+            v["playing"][demo] = max(0, v["playing"].get(demo, 0) - 1)
+            idle = v["playing"][demo] == 0
+        stop = getattr(self._app(v, demo), "cancel", None) if idle else None
         if stop:
             stop()
 
-    def get(self, vid: str):
+    def get(self, vid: str, demo: str | None = None):
         """The visitor's app for /api, or None (unknown or expired)."""
         with self.lock:
             v = self.apps.get(vid)
             now = time.monotonic()
-            if v is None or v["app"] is None or now - v["born"] >= self.session_s:
+            if v is None or self._app(v, demo) is None or now - v["born"] >= self.session_s:
                 return None
             v["seen"] = now
-            return v["app"]
+            return self._app(v, demo)
 
     def control(self, vid: str, app, cmd: dict, gone=None) -> dict:
         """``app.control(cmd)`` within the visitor's change limit and compute slot (``compute``)."""
@@ -236,3 +258,22 @@ class Visitors:
                 return True, run()
         finally:
             v["slot"].release()
+
+
+class Seat:
+    """One further demo of a shared registry: the visitor's app is this demo's, every limit is the registry's."""
+
+    def __init__(self, shared: Visitors, demo: str) -> None:
+        self.shared, self.demo = shared, demo
+
+    def __getattr__(self, name):
+        return getattr(self.shared, name)
+
+    def acquire(self, vid: str, peer: str | None = None):
+        return self.shared.acquire(vid, peer, self.demo)
+
+    def release(self, vid: str, close: Callable[[], None] | None = None) -> None:
+        self.shared.release(vid, close, self.demo)
+
+    def get(self, vid: str):
+        return self.shared.get(vid, self.demo)

@@ -335,7 +335,9 @@ const Plots = (() => {
     const lh = Number((/(\d+(?:\.\d+)?)px/.exec(ctx.font) || [0, 10])[1]) + 2, placed = [];
     (marks.markers || []).forEach((k, n) => {
       // a marker on the frame's edge (the window's first or last sample) is drawn 1 px inside it, where it shows
-      const x0 = X(k.i), x = x0 >= L - 0.5 && x0 < L + 1 ? L + 1 : x0 <= L + pw + 0.5 && x0 > L + pw - 1 ? L + pw - 1 : x0;
+      const x0 = X(k.i);
+      if (x0 < L - 0.5 || x0 > L + pw + 0.5) return;      // outside the visible range: neither its line nor its label
+      const x = x0 >= L - 0.5 && x0 < L + 1 ? L + 1 : x0 <= L + pw + 0.5 && x0 > L + pw - 1 ? L + pw - 1 : x0;
       const kind = marks.markers.findIndex((o) => o.label === k.label);   // markers of one name share a colour
       ctx.strokeStyle = colors[kind % colors.length]; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
       // a label wider than the plot (a phone's) reads as its marker's name and sample ("trigger 401": the words up to
@@ -349,7 +351,12 @@ const Plots = (() => {
       while (placed.some((q) => q.line === line && lx < q.lx + q.w + 4 && q.lx < lx + w + 4)) line++;
       placed.push({ line, lx, w });
       const ly = T + lh + lh * line;
-      if (axes) { ctx.fillStyle = ctx.strokeStyle; ctx.fillText(text, lx, ly); }
+      if (axes) {      // on a box of the plot's colour, as the threshold's: a dense trace never runs through the letters
+        ctx.fillStyle = FIG.axes; ctx.fillRect(lx - 1, ly - lh + 3, w + 2, lh);
+        const c = /^#(..)(..)(..)$/.exec(ctx.strokeStyle) || [0, 0, 0, 0], v = (i) => parseInt(c[i], 16);
+        const pale = 0.3 * v(1) + 0.59 * v(2) + 0.11 * v(3) > 140;        // MATLAB's yellow, too pale for letters
+        ctx.fillStyle = pale ? FIG.axis : ctx.strokeStyle; ctx.fillText(text, lx, ly);
+      }
       drawn.markers.push({ x, label: k.label, shown: text, lx, ly, w, h: lh });
     });
     ctx.restore();
@@ -401,8 +408,8 @@ const Plots = (() => {
   // The I/Q square of the constellation views: comm.ConstellationDiagram's axes limits (+-A) at full view, the zoom
   // window's part of it otherwise; toPx maps an (I, Q) value to the canvas. A large canvas (the inspector, 160 px or
   // more) keeps a margin left and below for the I and Q ticks (iqAxes); a glance spans the whole square.
-  function iqSquare(canvas, w, h, view) {
-    const A = MATLAB.constellation.axesLimits[1], ticks = Math.min(w, h) >= 160, L = ticks ? 34 : 0, B = ticks ? 16 : 0;
+  function iqSquare(canvas, w, h, view, extent) {   // extent: the message's own limit, where its points pass MATLAB's
+    const A = Math.max(MATLAB.constellation.axesLimits[1], extent || 0), ticks = Math.min(w, h) >= 160, L = ticks ? 34 : 0, B = ticks ? 16 : 0;
     const side = Math.min(w - L, h - B), bx = L + (w - L - side) / 2, by = (h - B - side) / 2;
     const ix0 = part(-A, A, view.x0), ix1 = part(-A, A, view.x1), qy0 = part(-A, A, view.y0), qy1 = part(-A, A, view.y1);
     canvas.plotBox = { L: bx, T: by, pw: side, ph: side };
@@ -470,7 +477,7 @@ const Plots = (() => {
   function constellation(canvas, p, view = FULL) {   // comm.ConstellationDiagram's axes limits, the first line colour
     const [ctx, w, h] = fit(canvas);
     frame(ctx, w, h, 0, 0, w, h);
-    const sq = iqSquare(canvas, w, h, view);
+    const sq = iqSquare(canvas, w, h, view, p && p.extent);
     iqAxes(ctx, sq);
     canvas.reference = 0;
     if (!p) return;

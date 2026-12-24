@@ -44,7 +44,7 @@ const Code = (() => {
         : p.file ? [`: lines ${p.start}-${p.end} of `, code(p.file)] : []));
       const pre = document.createElement("pre");
       pre.className = "code";
-      pre.innerHTML = highlight(p.code);
+      pre.innerHTML = /\.(cpp|h)$/.test(p.file || "") ? esc(p.code) : highlight(p.code);      // the colours are Python's
       body.append(h, pre);
     }
   }
@@ -64,10 +64,13 @@ const Code = (() => {
 
   // into(el, query): the listing rendered into el (the node's own code view)
   async function into(el, query) {
+    const mine = el.asked = {};      // a listing asked for later (another backend's) is not drawn over by this one
     el.innerHTML = '<p class="caption">loading ...</p>';
-    try { render(el, await load(query)); } catch (e) {
+    try { const data = await load(query); if (el.asked !== mine) return null; render(el, data); return data; } catch (e) {
+      if (el.asked !== mine) return null;
       el.innerHTML = '<p class="caption err"></p>';
       el.firstChild.textContent = "code not available" + (e.message ? ": " + e.message : "");
+      return null;
     }
   }
 

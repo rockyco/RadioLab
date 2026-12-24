@@ -215,11 +215,12 @@ function onSession(h) {
   S.run = same ? (S.run || 1) + 1 : 1; S.epoch = h.views_epoch;
   // which run's header the page shows: a backend switch is done when a newer header names that backend
   const worded = (S.header || {}).panels;
-  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, stream_of: h.stream_of, tally: h.tally, unit: h.unit, moved: h.settings_moved, panels: h.panels, note_knobs: h.note_knobs,
+  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, stream_of: h.stream_of, tally: h.tally, unit: h.unit, moved: h.settings_moved, drawn_from: h.drawn_from, panels: h.panels, note_knobs: h.note_knobs,
     packet_s: h.packet_s || (S.header && S.header.packet_s),   // the packet interval at Speed 1x
     inside_refresh_s: h.inside_refresh_s };                    // the profile's stage re-fetch interval, if declared
-  if (typeof ChainPresets !== "undefined") ChainPresets.sync();     // the menu names a preset only while its settings run
+  if (typeof ChainPresets !== "undefined") { ChainPresets.sync(); ChainPresets.nearest(h.nearest); }     // the menu names a preset only while its settings run
   S.lastPacket = null;
+  if (h.top_rate) topSpeed(h.top_rate);
   if (h.speed && !S.sped) {      // the profile's own playing speed, until the visitor (or the address) names one
     S.sped = true;
     if (!new URLSearchParams(location.search).get("rate")) { $("#speed").value = String(h.speed); send({ cmd: "rate", value: h.speed }); }
@@ -232,6 +233,7 @@ function onSession(h) {
   // the menu lists only what runs here: a backend this host refuses is not offered (a set of it still gets its sentence)
   sel.replaceChildren(...names.map((n) => new Option((!Array.isArray(backends) && backends[n] && backends[n].title) || n, n)));   // the profile's words for it, else its name
   sel.value = names.includes(h.backend) ? h.backend : names[0] || "";
+  Sub.recode();
   sel.disabled = names.length < 2;
   if (h.backend_title) sel.title = h.backend_title;
   // how fast each backend computed its last run (not the stream rate on the edges, which the Speed sets)
@@ -246,7 +248,7 @@ function onSession(h) {
   const run = $("#run-label");   // the run's label, a build id in it said in words on hover
   run.textContent = h.label ? (speed ? " | " : "") + h.label : "";
   // a private server sends the build ids (``label_ids``); a public one says the build in words only
-  run.title = !h.label ? "" : h.label_title ? h.label_title : (h.label_ids || []).length ? `The FPGA build (the bitstream) the run was recorded on: ${h.label_ids.join(", ")}`
+  run.title = !h.label ? "" : h.label_title ? h.label_title : h.backend === "rtl" ? "The run shown: the RTL in simulation. No FPGA took part." : (h.label_ids || []).length ? `The FPGA build (the bitstream) the run was recorded on: ${h.label_ids.join(", ")}`
     : /FPGA build/.test(h.label) ? "The FPGA build (the bitstream) the run was recorded on."
     : "The run shown: a board label names the FPGA build (the bitstream) the run was recorded on.";
   const perS = S.header.packet_s ? ` (1x = ${Plots.sig(1 / S.header.packet_s, 3, "packets/s")})` : "";
@@ -528,6 +530,15 @@ function renderKnobs() {
   }
 }
 
+// The server plays no faster than its session header's ``top_rate``: the Speed list ends there.
+function topSpeed(top) {
+  const s = $("#speed"), over = Number(s.value) > top;
+  for (const o of [...s.options]) if (Number(o.value) > top) o.remove();
+  if (![...s.options].some((o) => Number(o.value) === top)) s.add(new Option(`${top}x`, String(top)));
+  if (over) s.value = String(top);
+  s.title = `This page plays at up to ${top}x.`;
+}
+
 function select(name) {
   S.sel = name;
   Graph.mark(name);
@@ -553,6 +564,14 @@ let bringing = 0;
 const seenEnough = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight - Math.min(window.innerHeight * 0.35, r.height); };   // whole, or a third of the screen of it
 const goTo = (el, below = 0) => { place = null; window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - below,
   behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
+// The way back to the graph, shown beside what was brought up: on a phone it stands in the page before ``el``, where it
+// covers neither a plot nor code (style.css); a wider screen keeps it in the corner. The element to scroll to.
+function wayBack(el) {
+  const b = $("#insp-back"), phone = matchMedia("(max-width: 700px)").matches;
+  if (phone) el.before(b); else document.body.append(b);
+  b.hidden = false;
+  return phone ? b : el;
+}
 function picked(name) {
   document.body.style.minHeight = ""; place = null;
   select(name);
@@ -560,10 +579,9 @@ function picked(name) {
   bringing = setTimeout(() => {
     const first = $("#panels .panel"), pop = $("#ge-pop");
     if (S.sel !== name || !first || seenEnough(first) || (pop && !pop.hidden) || $(".zoom-view")) return;
-    $("#insp-back").hidden = false;
     // from the block's title where its settings leave the first view on the screen, else down to that view
     const head = $(".insp-head"), gap = first.getBoundingClientRect().top - head.getBoundingClientRect().top;
-    if (gap < window.innerHeight * 0.6) goTo(head); else goTo(first, window.innerHeight * 0.4);
+    if (gap < window.innerHeight * 0.6) goTo(wayBack(head)); else { wayBack($("#panels")); goTo(first, window.innerHeight * 0.4); }
   }, SECOND_CLICK_MS);
 }
 // The listing opens under the graph (graph.js) and grows when its text has come: brought up at once and again then, unless
@@ -573,7 +591,7 @@ function bringListing(k, loaded) {
   const mine = scrolledBy, up = () => {
     const r = k.getBoundingClientRect();
     if (k.hidden || mine !== scrolledBy || (r.top >= 0 && r.top < window.innerHeight / 2)) return;
-    $("#insp-back").hidden = false; goTo(k, 8);
+    goTo(wayBack(k), 8);
   };
   up();
   if (loaded) loaded.then(() => requestAnimationFrame(up));
@@ -760,7 +778,7 @@ function store(b, h, body) {
   } else if (v === "constellation" && h.grid) {
     b.views.constellation = { data: body, grid: h.grid, limit: h.limit, symbols: h.symbols };
   } else if (v === "constellation") {
-    b.views.constellation = Object.assign(body, { symbols: h.symbols, label: h.label });   // points: the array, its count beside
+    b.views.constellation = Object.assign(body, { symbols: h.symbols, label: h.label, extent: h.extent });   // points: the array, its count beside
   } else if (v === "media") {
     b.views.media = Media.follow(b.views.media, { data: body, frame: h.frame, frames: h.frames, fragments: h.fragments,
       arrived: h.arrived, drawable: h.drawable, cut: h.cut, seqs: h.seqs, frags: h.frags, mpdu: h.mpdu, say: h.say, run: run(),

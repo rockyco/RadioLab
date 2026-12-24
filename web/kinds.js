@@ -184,8 +184,12 @@ const Kinds = (() => {
     const draws = {
       // spans [{from, to, label}] in samples, shaded on the drawn axis (point i is sample i x step); note: its words
       series: () => { line(cv, [{ data: v.data, color: C()[0] }], null, index(v.data, v),
-        { spans: (v.spans || []).map((k) => ({ ...k, from: k.from / (v.step || 1), to: k.to / (v.step || 1) })) });
+        { spans: (v.spans || []).map((k) => ({ ...k, from: k.from / (v.step || 1), to: k.to / (v.step || 1) })),
+          marks: v.marks && { ...v.marks, markers: (v.marks.markers || []).map((k) => ({ ...k, i: k.at / (v.step || 1) })) } });
         caption(p, [every(v), v.note].filter(Boolean).join(". ")); },
+      // named lines on one axis, each named in the caption by the colour it is drawn in
+      lines: () => { line(cv, v.lines.map((l, i) => ({ data: l.data, color: C()[i] })), null, index(v.lines[0].data, v));
+        caption(p, v.lines.map((l, i) => `${l.label} (${Plots.colorName(C()[i])})`).join(", ") + ". " + (v.note || "")); },
       iq: () => { line(cv, [{ data: v.re, color: C()[0] }, { data: v.im, color: C()[1] }], null, index(v.re, v));
         caption(p, `I (${Plots.colorName(C()[0])}) and Q (${Plots.colorName(C()[1])}), samples. ` + every(v)); },
       bins: () => { if (v.rows.length > 1) Plots.waterfall(cv, v.rows, v.rows.length);

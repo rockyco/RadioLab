@@ -324,7 +324,7 @@ def test_the_rtl_backend_draws_the_hosted_rows_beside_the_model(tmp_path):
         assert "rtl" in live.backends()
         msgs = list(live.factory("rtl"))
         head = msgs[0][1]
-        assert head["label"].startswith("the RTL built from WLAN_Sync's HLS C++") and "(digest match)" in head["label"]
+        assert head["label"].startswith("the RTL built from WLAN_Sync's HLS C++") and "was given exactly the input" in head["label"]
         assert "11ef18353af8" not in head["label"] and head["label_title"].endswith("wlansync RTL 11ef18353af8")
         sync = next(b for b in head["graph"]["blocks"] if b["name"] == "sync")
         assert f"Board: {NO_BOARD}." in sync["note"]
@@ -423,7 +423,7 @@ def test_the_page_names_every_quantity_in_plain_words(tmp_path):
         msgs, inside, text = _page(live, backend)
         assert not INTERNAL.findall(text), (backend, INTERNAL.findall(text))
     head = msgs[0][1]
-    assert "the server ran the same input as this page (digest match)" in head["label"]
+    assert "the server was given exactly the input this page shows" in head["label"]
     est = next(v for v in inside[3]["views"] if v["kind"] == "grid")
     assert est["columns"] == ["estimate", "value", "truth"]
     assert [r[0] for r in est["rows"]][0] == "coarse CFO estimate (Hz)" and est["rows"][2][2] == "325"
@@ -458,7 +458,7 @@ def test_refusals_and_limits_read_as_what_they_mean(tmp_path):
     assert past == "the packet runs past the end of the window" and J.outcome(1) == "no packet found"
     live = _live(tmp_path)
     hint = next(k for k in live.knobs("math")["source"] if k["name"] == "start")["note"]
-    assert "refusal" not in hint and past in hint and "a whole packet" in hint, hint
+    assert "refusal" not in hint and past in hint and "the whole packet is inside" in hint, hint
     assert live.control({"cmd": "set", "block": "source", "param": "start", "value": 3100})["state"] == "ready"
     rows = [h["rows"][0] for v, h, _ in live.factory("math") if h and h.get("block") == "judge"]
     assert rows and all(x["words"] == {"value": past, "reference": past, "difference": "",
@@ -489,7 +489,7 @@ def test_the_start_is_explained_and_unjudged_rows_say_so_once(tmp_path):
         msgs = list(live.factory(backend))
         sync = next(h for v, h, _ in msgs if v == "estimates" and h["block"] == "sync" and h["basis"] == basis)
         judge = next(h for v, h, _ in msgs if v == "estimates" and h["block"] == "judge" and h["basis"] == basis)
-        start = next(r for r in judge["rows"] if r["name"] in ("packet start", "model: packet start vs truth"))
+        start = next(r for r in judge["rows"] if r["name"] in ("packet start", "packet start (model vs truth)"))
         assert start["words"]["reference"] == want, (backend, start)
         assert sync["note"].startswith("Not judged here: ") and all(r["words"]["verdict"] == "" for r in sync["rows"])
         assert not any("not judged" in str(r.get("words")) for r in sync["rows"])

@@ -162,7 +162,15 @@ With that clone the page runs the math backend live (no other tool needed):
 python -m radiolab.demos.wlansync serve --wlansync ../WLAN_Sync --record data/wlansync/sweep-record.json
 ```
 
-The rtl backend runs on your machine. This repository ships no Verilog: you generate the RTL from WLAN_Sync's HLS C++ with AMD Vitis HLS 2025.2 (your own installation and licence) and the page runs it in Verilator 5, beside the model on the same input:
+With `--rtl-gallery` the page's Backend menu also offers recorded RTL runs, with no HLS tool and no Verilator:
+
+```sh
+python -m radiolab.demos.wlansync serve --wlansync ../WLAN_Sync --record data/wlansync/sweep-record.json --rtl-gallery data/wlansync/rtl-gallery.json
+```
+
+`data/wlansync/rtl-gallery.json` holds what the RTL generated from WLAN_Sync's HLS C++ returned in a Verilator simulation, at 13 settings (the presets among them), with the SHA-256 of each input. The model beside it, the limits and the verdicts are computed on your machine on the same input. At any other setting the page says the RTL was not recorded and offers the nearest recorded ones. It is a recorded simulation, not an FPGA board run.
+
+The rtl backend can also run on your machine. This repository ships no Verilog: you generate the RTL from WLAN_Sync's HLS C++ with AMD Vitis HLS 2025.2 (your own installation and licence) and the page runs it in Verilator 5, beside the model on the same input:
 
 ```sh
 (cd ../WLAN_Sync && python -m wlansync_tutorial.hls --out build/hls)
@@ -173,7 +181,7 @@ The Judge's limits come from `data/wlansync/sweep-record.json`, a sweep of the R
 
 What cannot run is said on the page, never a crash: no clone, no Verilator, or no generated RTL in `--rtl-build` each reads as a stated absence in the Sync block's note. There is no gateway in this edition: `--rtl-origin` serves the page with that absence stated, and `--rtl-local` is the RTL route. There is no board in this edition: the page says 'no board recording in this build'.
 
-`tests/test_wlansync.py`, `tests/test_wlansync_local.py` and `tests/test_wlansync_views.py` hold the demo. The tests that need the clone, the record or a generated build read `RADIOLAB_WLANSYNC`, `RADIOLAB_WLANSYNC_RECORD` and `RADIOLAB_WLANSYNC_RTL_BUILD`, and are skipped, by name, where these are not set.
+`tests/test_wlansync*.py` and `tests/test_visitor_review034b.py` hold the demo. The tests that need the clone, the record or a generated build read `RADIOLAB_WLANSYNC`, `RADIOLAB_WLANSYNC_RECORD` and `RADIOLAB_WLANSYNC_RTL_BUILD`, and are skipped, by name, where these are not set.
 
 ## Architecture
 
@@ -192,21 +200,36 @@ A session runs in three steps: **record** (the source and transmitter output, an
 - `radiolab/views` (9 files): the view computations, the wire protocol and the view server (animate)
 - `radiolab/io` (3 files): SigMF and ZeroMQ input and output
 - `radiolab/backends` (3 files): the math backend and the reference-receiver plugin runner
-- `radiolab/demos` (37 files): the demo profiles over the core, the catalogue and the chain files
+- `radiolab/demos` (38 files): the demo profiles over the core, the catalogue and the chain files
 - `radiolab/models/wifi` (12 files): the 802.11 a/n/ac TX, channel and open receiver models (floating point)
 - `radiolab/mac80211` (7 files): the 802.11 MAC framing model
 - `web` (23 files): the browser page: chain view, block panels and views
 - `vectors` (30 files): SigMF test vectors
 - `reports` (3 files): cross-validation and throughput reports
-- `data` (10 files): recorded evidence data that the Wi-Fi demo's views replay
+- `data` (11 files): recorded evidence data that the Wi-Fi demo's views replay
 - `examples` (3 files): a new block and a new demo, as docs/EXTENDING.md builds them
-- `tests` (76 files): the test suite and the boundary check
+- `tests` (79 files): the test suite and the boundary check
 
 Everything else is listed under What is commercial; `tests/boundary.py` fails if any of it appears in the tree.
 
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.4 (2026-12-24): The Wi-Fi sync demo beside the Wi-Fi link
+
+- The public server (radiolab.demos.wifi_public) serves the wlansync demo at /wlansync/ beside the Wi-Fi demo at /, when a wlansync folder with its data lies beside the --gallery file; without one the page is as before.
+- On that page WLAN_Sync's own Python model (commit 8ab2073) runs on the server for each visitor; the rtl backend is a gallery recorded from a simulation of the RTL built from WLAN_Sync's HLS C++. A setting that was not recorded says so and names the nearest ones. There is no board backend.
+- python -m radiolab.demos.wlansync_public record makes such a gallery; it keeps what the RTL returned and the SHA-256 of its input, and a recording of another input is never drawn beside the model.
+- One visitor registry serves both demos: a visitor with both open holds one place, one stream limit and one compute slot.
+- A Code listing that is not the model's Python says whose it is (the sync demo's RTL listing is its HLS C++ top function), and follows a change of backend.
+- Under a recorded RTL or board run the caption of the RX constellation says it is the software model's and what it was computed from.
+- Inside the Sync block of the sync demo, each stage's Code opens the functions of that stage: WLAN_Sync's Python under math, its HLS C++ (hls/src/sync_*.cpp) under rtl.
+- Where a setting was not recorded, the sync demo's page has a button for each of the nearest recorded ones; it runs that recording.
+- A public server's session header carries top_rate (8), and the page's Speed list ends there; the server never played faster.
+- On a phone the way back to the graph stands in the page and covers no plot or code; on a touch screen the small buttons of the graph and the stages answer on at least 32 pixels.
+- The sync demo says why the trigger lies before the packet, what parts a found packet position from a refused one, and what the offset does to the tones only when there is an offset.
+- A stage's Code left open follows a change of backend. Marker labels in the plots lie on a clear box. The receiving MAC names the preset that uses more of its stages.
+
 ### 0.3.3 (2026-12-24): A link that comes back by itself, and controls and presets that do what they say
 
 - A lost connection is noticed (also a silent one, after 20 s), said on the page and retried after 2, 5, 10, 20 and 30 s; the page keeps what it shows and its place, and settings made meanwhile are set on the next stream.

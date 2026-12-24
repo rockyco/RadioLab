@@ -42,13 +42,18 @@ const Inside = (() => {
       $("#in-name").textContent = $("#in-msg").textContent = "";
     }
     viewRequest++; minisRequest++;
+    if (name !== block) $("#in-hint").hidden = true;
     block = name;
     const g = await Sub.open(pick, name);
     if (!g || name !== block || $("#inside").hidden) return;
     traces = g.traces !== false;
     const cap = $("#inside > .caption");   // the RX's caption, or the graph's own ``about``
     if (caption === null) caption = cap.innerHTML;
-    if (g.about) cap.textContent = g.about; else cap.innerHTML = caption;
+    if (g.about) {     // its own words, then what the dots on the stages mean and where a cut description is whole
+      const dot = (b, t) => { const e = document.createElement("b"); e.className = "basis"; e.dataset.basis = b; e.textContent = t; return e; };
+      cap.replaceChildren(g.about + " The dot on a stage says what made its plots: ", dot("model", "software model"), " ",
+        dot("RTL", "RTL"), ". Click or tap a stage for its whole description and its views.");
+    } else cap.innerHTML = caption;
     $("#inside").setAttribute("aria-label", `inside the ${title}`);
     $("#subsvg").setAttribute("aria-label", `${title} stage graph`);
     $("#in-title").textContent = `Inside the ${title}: ${g.nodes.length} processing stages`;
@@ -167,7 +172,8 @@ const Inside = (() => {
     const m = await r.json();
     if (request !== minisRequest || $("#inside").hidden) return;
     held = m.held && m.held.length ? m.held[0] : null;
-    Sub.setMinis(m.minis, m.rtl);
+    $("#in-hint").textContent = m.hint || ""; $("#in-hint").hidden = !m.hint;   // where more of the stages are at work
+    Sub.setMinis(m.minis, m.rtl, m.made);
   }
 
   async function trace() {

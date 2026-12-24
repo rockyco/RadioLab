@@ -73,7 +73,7 @@ def test_rtl_local_offers_rtl_and_runs_it_with_no_gateway(tmp_path):
     head = msgs[0][1]
     sync = next(b for b in head["graph"]["blocks"] if b["name"] == "sync")
     assert "the RTL generated on this machine from WLAN_Sync's HLS C++" in sync["note"]
-    assert "(digest match)" in sync["note"] and f"Board: {W.NO_BOARD}." in sync["note"]
+    assert "was given exactly the input" in sync["note"] and f"Board: {W.NO_BOARD}." in sync["note"]
     said = json.dumps([h for _, h, _ in msgs], default=str).lower()
     assert not NEVER.findall(said)
     judged = [h for _, h, _ in msgs[1:] if h.get("basis") == "RTL" and h.get("block") == "judge"]

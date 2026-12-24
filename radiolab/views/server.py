@@ -24,6 +24,8 @@ its session's end (close ``SESSION_EXPIRED``, sent by ``ws.Connection.close_now`
 slow peer: the page says the session expired and offers a new one), clamps the rate to ``PUBLIC_RATE_MAX``, counts
 the POSTs that run a chain against the change limit, and answers an unexpected error with ``GENERIC`` (the detail goes to the
 log); with ``trust_proxy`` a client is ``_client_key``: its proxy's ``CF-Connecting-IP`` from a loopback peer only.
+``mounts`` ({"/name": ``Mount``}) serves further demos of a public server under their own path: the same page files, their
+own ``/name/ws`` and ``/name/api``, their visitors a ``visitors.seat`` of the one registry, so every limit holds across them.
 With a ``front`` (``views.front.Front``) the page introduces itself in its words and serves its share picture; with
 ``moved`` (an old host name) a page asked for under that name, by the Host header alone, is answered with a temporary
 redirect to the front's site, and nothing else is: a page already open there keeps its scripts, its API and its stream.
@@ -35,11 +37,13 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import socket
 import sys
 import threading
 import time
 import traceback
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv6Address, ip_address, ip_network
 from pathlib import Path
@@ -258,6 +262,8 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
             for msg in messages:
                 data = protocol.encode(*msg) if isinstance(msg, tuple) else bytes(msg)
                 head, kept = protocol.peek(data), b""
+                if head.get("view") == protocol.SESSION and pacer.top < RATE_MAX:      # the page's Speed list ends there
+                    data, head, _ = protocol.strip(data, head, top_rate=pacer.top)
                 if "keep" in head:      # the samples behind a reduced view: cut off here, never sent
                     data, head, kept = protocol.strip(data, head)
                 heard(head)
@@ -315,16 +321,34 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
     conn.close()
 
 
+@dataclass(frozen=True)
+class Mount:
+    """A further demo of a public server: its seat in the visitors' registry, its Demo menu and its page's own words."""
+    visitors: object
+    demos: object = None
+    front: F.Front | None = None
+
+
+MOUNT = re.compile(r"/[a-z][a-z0-9_-]*")
+
+
 def _handler(factory: Factory, rate: float, web: Path, control: Control | None = None, api: Api | None = None,
              loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
              demos=None, origins=(), trust_proxy: bool = False, top: float = RATE_MAX, public: bool = False,
-             notes: bool = True, front: F.Front | None = None, moved: str | None = None):
+             notes: bool = True, front: F.Front | None = None, moved: str | None = None, mounts=None):
     # ``notes`` False: no release notes apply to the profile served, so /api/release is not answered (no button)
     pages = [*([release.Page(updates, public=public)] if notes else []), *([demos] if demos is not None else [])]
     allowed = {_netloc(o) for o in origins}
-    if front is not None:
-        front.page((web / "index.html").read_text())               # a page that cannot take the words stops here
-    stores = slices.Stores()             # each session's kept samples (one, under None, on a private server)
+    notes_pages = pages[:1] if notes else []
+    # path prefix -> (visitors, front, the pages of its /api, each session's kept samples: one, under None, when private)
+    sites = {"": (visitors, front, pages, slices.Stores())}
+    for at, m in (mounts or {}).items():
+        if visitors is None or not MOUNT.fullmatch(at) or at in ("/ws", "/api"):
+            raise ValueError(f"mount {at!r}: a public server's own path (/name) is needed")
+        sites[at] = (m.visitors, m.front, [*notes_pages, *([m.demos] if m.demos is not None else [])], slices.Stores())
+    for _, words, _, _ in sites.values():
+        if words is not None:
+            words.page((web / "index.html").read_text())           # a page that cannot take the words stops here
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "radiolab"
@@ -360,6 +384,13 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             except OSError:
                 pass
 
+        def _url(self):
+            """The request's URL inside the demo it asks for (``self.site``), its mount's path taken off."""
+            url = urlsplit(self.path)
+            at = next((p for p in sites if p and (url.path == p or url.path.startswith(p + "/"))), "")
+            self.site = sites[at]
+            return url._replace(path=url.path[len(at):])
+
         def _foreign(self) -> bool:
             """A browser's ``Origin`` that is neither this server's own host nor an operator's ``origins`` entry."""
             origin = self.headers.get("Origin")
@@ -370,7 +401,14 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
 
         def do_GET(self):
             self._deadline.cancel()                        # a GET's request is read whole
-            url = urlsplit(self.path)
+            url = self._url()
+            visitors, front, pages, stores = self.site
+            if not url.path:                               # /name: its page is /name/, where its relative links hold
+                self.send_response(302)
+                self.send_header("Location", urlsplit(self.path).path + "/")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                return self.end_headers()
             if url.path == "/ws":
                 if self._foreign():
                     return self.send_error(403)
@@ -396,6 +434,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
 
         def _moved(self, url) -> bool:
             """Answers a page asked for under the old name with its new address (302 and no-store: the way back stays)."""
+            front = self.site[1]
             page = FILES.get(url.path, ("",))[0] == "index.html"
             if front is None or moved is None or not page or _netloc(self.headers.get("Host", "")) != moved:
                 return False
@@ -408,11 +447,11 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
 
         def do_HEAD(self):
             self._deadline.cancel()
-            if not self._moved(urlsplit(self.path)):
+            if not self._moved(self._url()):
                 self.send_error(501, "Unsupported method ('HEAD')")        # as without this method
 
         def do_POST(self):
-            url = urlsplit(self.path)
+            url = self._url()
             if not url.path.startswith("/api/"):
                 return self.send_error(404)
             n = self.headers.get("Content-Length", "0")
@@ -435,6 +474,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             self.wfile.write(body)
 
         def _api(self, method: str, url, body: str | None = None):
+            visitors, front, pages, stores = self.site
             for page in pages:                                     # the same for every demo and every visitor
                 if (res := page.api(method, url.path)) is not None:
                     return self._json(*res)
@@ -470,6 +510,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             self._json(*res)
 
         def _ws(self, query: dict):
+            visitors, front, pages, stores = self.site
             if visitors is not None:
                 return self._ws_visitor(query)
             try:
@@ -485,6 +526,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
                    heard=ask.heard, keep=stores.get(None, create=True))
 
         def _ws_visitor(self, query: dict):
+            visitors, front, pages, stores = self.site
             vid = query.get("v", [None])[0]
             if not visitors.valid(vid):
                 return self.send_error(400)
@@ -558,7 +600,7 @@ def make_server(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rat
                 loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None,
                 visitors=None, updates: str | None = None, demos=None, origins=(), trust_proxy: bool = False,
                 top: float | None = None, public: bool | None = None, notes: bool = True,
-                front: F.Front | None = None, moved: str | None = None) -> ThreadingHTTPServer:
+                front: F.Front | None = None, moved: str | None = None, mounts=None) -> ThreadingHTTPServer:
     """A server bound but not yet serving (``port=0`` picks a free port); ``loop`` replays the run continuously,
     through ``next_run(backend)`` when given (the next run's messages), else ``factory(backend)``; ``updates`` is where
     the release panel may look for newer releases (radiolab.release), None: nowhere; ``demos`` the Demo menu's
@@ -570,7 +612,7 @@ the public tier (default: a server with ``visitors``): its release panel shows p
     top = top or (PUBLIC_RATE_MAX if visitors is not None else RATE_MAX)
     public = visitors is not None if public is None else public
     handler = _handler(factory, rate, Path(web), control, api, loop, next_run, visitors, updates, demos, origins,
-                       trust_proxy, top, public, notes, front, moved)
+                       trust_proxy, top, public, notes, front, moved, mounts)
     if visitors is not None:   # every visitor's streams, plus room for the page's files and /api calls
         srv = _Bounded((host, port), handler, visitors.max_visitors * visitors.max_streams + 24)
     else:
@@ -583,11 +625,11 @@ def serve(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rate: flo
           control: Control | None = None, api: Api | None = None, loop: bool = False,
           next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
           demos=None, origins=(), trust_proxy: bool = False, notes: bool = True,
-          front: F.Front | None = None, moved: str | None = None) -> None:
+          front: F.Front | None = None, moved: str | None = None, mounts=None) -> None:
     """Serve until interrupted."""
     srv = make_server(factory, host, port, rate, control=control, api=api, loop=loop, next_run=next_run,
                       visitors=visitors, updates=updates, demos=demos, origins=origins, trust_proxy=trust_proxy,
-                      notes=notes, front=front, moved=moved)
+                      notes=notes, front=front, moved=moved, mounts=mounts)
     print(f"radiolab views: http://{host}:{srv.server_address[1]}/", flush=True)
     try:
         srv.serve_forever()
