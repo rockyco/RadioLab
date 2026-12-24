@@ -178,7 +178,7 @@ try:
 
     def settle(t=90):
         for _ in range(int(t / 0.5)):
-            if E("document.querySelector('#status').textContent").startswith(("live", "replay")):
+            if E("document.querySelector('#status').textContent").startswith(("live", "computed", "replay")):
                 return True
             time.sleep(0.5)
         return False
@@ -447,7 +447,7 @@ try:
         E("select('tx')"); time.sleep(0.8)
 
     if PROVE_STALE:
-        # the page reconnects (the status reads "live" again) but shows no new session header: the header stays the
+        # the page reconnects (the status reads "computed" again) but shows no new session header: the header stays the
         # first backend's run (a stale header), the select keeps what the audit set
         E("window.onSession = () => {}")
         verdicts = []

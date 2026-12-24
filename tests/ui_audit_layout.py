@@ -65,9 +65,21 @@ def _set(E, block, name, value, t=120):
     for _ in range(int(t / 0.5)):
         time.sleep(0.5)
         k = E(f"(S.knobs[{json.dumps(block)}] || []).find((k) => k.name === {json.dumps(name)})")
-        if k and str(k.get("value")) == value and E("document.querySelector('#status').textContent").startswith("live"):
+        if k and str(k.get("value")) == value and E("document.querySelector('#status').textContent").startswith(("live", "computed", "replay")):
             break
     time.sleep(4)   # the run's views arrive
+    filled(E)
+
+
+def filled(E, t=60, step=0.25):
+    """Wait until the packet table holds every packet its run declares (the header's ``tally``): a run just started has
+    one, and a table of one cell under its caption reads as an empty panel. A run without a tally is not waited for;
+    one that never fills is measured as it is after ``t`` seconds. True when it filled."""
+    for _ in range(int(t / step)):
+        if E("!(S.header && S.header.tally) || S.rows.size >= S.header.tally.packets"):
+            return True
+        time.sleep(step)
+    return False
 
 
 def layout(E, call, ok):
@@ -138,7 +150,7 @@ if __name__ == "__main__":
         c.call("Emulation.setDeviceMetricsOverride", **DESKTOP)
         for _ in range(120):
             time.sleep(0.5)
-            if (c.eval("document.querySelector('#status').textContent") or "").startswith("live"):
+            if (c.eval("document.querySelector('#status').textContent") or "").startswith(("live", "computed", "replay")):
                 break
         time.sleep(4)
 

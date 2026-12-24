@@ -16,7 +16,7 @@ const Kinds = (() => {
     p.innerHTML = `<header><b></b><span class="tag"><b class="basis"></b></span></header>`;
     p.querySelector("header > b").textContent = v.title || v.port || v.kind;
     const badge = p.querySelector(".basis");
-    badge.dataset.basis = v.basis; badge.textContent = v.basis === "none" ? "no view" : v.basis;
+    badge.dataset.basis = v.basis; badge.textContent = v.basis === "none" ? "no view" : Words.basis(v.basis);
     return p;
   }
 
@@ -157,11 +157,11 @@ const Kinds = (() => {
     caption(p, "one cell per fragment: green arrived, grey lost (filled with 0x80).");
   }
 
-  const every = (v) => (v.step > 1 ? `every ${v.step}th of ${v.n} values shown` : "");
+  const every = (v) => (v.step > 1 ? `one value in ${v.step} of ${v.n} shown` : "");
   // a sample-index axis: the core's nice ticks over the samples drawn (a thinned series's point i is sample i x step),
   // never only its two ends
   // ``x_unit``: the axis's unit, said on its last tick (a caption says where x = 0 is)
-  const index = (data, v) => ({ min: 0, max: Math.max(1, (data.length - 1) * (v.step || 1)), ...(v.x_unit ? { unit: v.x_unit } : {}) });
+  const index = (data, v) => ({ min: v.x_min ?? 0, max: v.x_max ?? Math.max(1, (data.length - 1) * (v.step || 1)), ...(v.x_unit ? { unit: v.x_unit } : {}) });
 
   // Existing plot panels keep their canvases. The caller attaches any new panels before drawing.
   function panel(v, existing) {
@@ -180,6 +180,7 @@ const Kinds = (() => {
     }
     const wide = ["iq", "bins", "bits", "strobes", "timeline"].includes(v.kind);
     const p = existing || shell(v, wide), cv = p.querySelector("canvas") || canvas(p, v.kind === "constellation" ? 220 : 150);
+    if (v.square) { cv.classList.add("square"); cv.style.height = ""; }
     const draws = {
       // spans [{from, to, label}] in samples, shaded on the drawn axis (point i is sample i x step); note: its words
       series: () => { line(cv, [{ data: v.data, color: C()[0] }], null, index(v.data, v),
@@ -189,11 +190,11 @@ const Kinds = (() => {
         caption(p, `I (${Plots.colorName(C()[0])}) and Q (${Plots.colorName(C()[1])}), samples. ` + every(v)); },
       bins: () => { if (v.rows.length > 1) Plots.waterfall(cv, v.rows, v.rows.length);
         else line(cv, [{ data: v.rows[0], color: C()[0] }], null, ["tone 0", String(v.rows[0].length - 1)]);
-        caption(p, `${v.symbols} symbol(s) x ${v.rows[0].length} active tones; rows are symbols, darker is stronger.`); },
+        caption(p, `${v.symbols} symbol(s) x ${v.rows[0].length} ${v.tones || "active tones"}; rows are symbols, yellow is stronger.` + (v.note ? ` ${v.note}` : "")); },
       subcarriers: () => { line(cv, [{ data: v.mag, color: C()[0] }], null, ["tone 0", String(v.mag.length - 1)]);
         const c2 = p.querySelectorAll("canvas")[1] || canvas(p, 90);
         line(c2, [{ data: v.phase, color: C()[1] }], [-Math.PI, Math.PI], ["", ""]);
-        caption(p, "|H| per active tone (top), phase in rad (bottom)."); },
+        caption(p, v.note || "|H| per active tone (top), phase in rad (bottom)."); },
       constellation: () => { Plots.constellation(cv, v.points); caption(p, "fixed scale: a unit-power QAM fits. " + every(v)); },
       histogram: () => { bars(cv, v.counts, v.lo, v.hi); caption(p, `${v.n} values, ${v.counts.length} bins.`); },
       bits: () => { bitStrip(cv, v.bits); caption(p, `${v.n} bits` + (v.n > v.bits.length ? `, first ${v.bits.length} shown` : "") + "; dark is 1."

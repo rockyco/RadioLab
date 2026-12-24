@@ -147,7 +147,9 @@ class Connection:
                         cmd = parse_json(data)
                     except ValueError:      # bad UTF-8, bad JSON or too deep: dropped
                         continue
-                    if isinstance(cmd, dict):
+                    if isinstance(cmd, dict) and cmd.get("cmd") == "alive":
+                        self.send_text("alive")     # here, not in the stream: also while a run is computed
+                    elif isinstance(cmd, dict):
                         try:
                             self.commands.put_nowait(cmd)
                         except queue.Full:

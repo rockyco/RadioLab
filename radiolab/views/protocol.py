@@ -4,7 +4,7 @@
 
 Wire form: a 4-byte little-endian header length, the UTF-8 JSON header, then the optional body.
 The header carries ``v`` (= 1), ``view``, ``block``, ``packet``, ``basis`` (``model`` | ``RTL`` |
-``board`` | ``reference``: an open-source receiver installed locally), ``t`` (session sample index), and, with a body, ``shape`` and ``dtype`` (``f32`` | ``u8``).
+``board`` | ``reference``: an open-source receiver installed locally | ``recording``: data shown as it was recorded), ``t`` (session sample index), and, with a body, ``shape`` and ``dtype`` (``f32`` | ``u8``).
 A view message with ``withheld`` (and no body) says this backend gives no data for the view, and why; the page
 shows the reason in the view's place and never counts the packet as missed.
 The ``session`` message opens a stream: it carries the graph JSON and the backends available with
@@ -23,10 +23,11 @@ import math
 VERSION = 1
 VIEWS = ("spectrum", "waterfall", "persistence", "constellation", "correlation", "packets", "envelope", "bytes",
          "estimates", "media", "decision",
+         "map", "plan", "profile", "timeline",       # a chart with two axes: an image, lines and marks (web/plots.js chart)
          "raster", "segments", "tiles")   # the glances of data blocks: octets, spans with sizes, verdict tiles
 SESSION = "session"
 STATUS = "status"   # the server's state after a browser command: processing | ready | refused, with a message (or busy: a refused visitor, with the cap)
-BASES = ("model", "RTL", "board", "reference")
+BASES = ("model", "RTL", "board", "reference", "recording")   # recording: data as it was recorded, nothing of ours computed it
 DTYPES = {"f32": 4, "u8": 1}
 KEEP_SIZE = 4      # a kept sample: float32
 # A row judged against an estimate (another receiver's output, not the stimulus's truth) agrees or disagrees with
@@ -62,6 +63,10 @@ def _check(header: dict, body: bytes | None) -> None:
         raise ValueError(f"unknown view {view!r}; expected one of {VIEWS}")
     if header.get("basis") not in BASES:
         raise ValueError(f"basis must be one of {BASES}, got {header.get('basis')!r}")
+    drawn = header.get("bases")          # one drawing from more than one source: every basis it draws, its own first
+    if drawn is not None and not (isinstance(drawn, list) and len(set(map(str, drawn))) == len(drawn) > 1 and drawn[0] == header["basis"]
+                                  and all(b in BASES for b in drawn)):
+        raise ValueError(f"bases must list two or more of {BASES}, the message's basis first, got {drawn!r}")
     if view == "estimates":
         _estimate_rows(header)
     if body is None:

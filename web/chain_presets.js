@@ -14,7 +14,7 @@ const ChainPresets = (() => {
   const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === "object"
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
   const same = (a, b) => ["blocks", "edges"].every((k) => JSON.stringify(canon(a[k])) === JSON.stringify(canon(b[k])));
-  let list = null, asked = false, busy = false, alone = false, running = null;   // running: the server's (alone only)
+  let list = null, asked = false, busy = false, picked = null, alone = false, running = null;   // running: the server's (alone only)
   const say = () => $(alone ? "#ps-msg" : "#ge-msg");
 
   function option(value, text, title) {
@@ -32,7 +32,7 @@ const ChainPresets = (() => {
       list = j.presets || []; running = j.running || null;
     } catch (e) { list = []; }
     const custom = option(CUSTOM, "custom", alone ? "settings of your own: not one of the presets"
-      : "a chain of your own: not one of the presets");
+      : "a chain or settings of your own: not one of the presets");
     custom.hidden = true;
     $("#ge-preset").replaceChildren(custom, ...list.map((p) => option(p.name, p.title, p.description)));
     $("#ge-preset-box").hidden = !list.length;
@@ -47,13 +47,17 @@ const ChainPresets = (() => {
     if (!list) return;
     const CE = typeof ChainEdit !== "undefined" ? ChainEdit : null;
     const dflt = list.find((x) => x.default);
-    const name = alone ? running || CUSTOM : (CE && CE.preset()) || (dflt && isDefault(CE) ? dflt.name : CUSTOM);
+    const name = busy ? picked : alone ? running || CUSTOM : (typeof S === "object" && (S.header || {}).moved) ? CUSTOM : (CE && CE.preset()) || (dflt && isDefault(CE) ? dflt.name : CUSTOM);
     sel.value = list.some((p) => p.name === name) ? name : CUSTOM;
     const p = list.find((x) => x.name === sel.value);
     sel.title = p ? p.description : alone ? "settings of your own: pick a preset to run it"
-      : "a chain of your own: pick a preset to run it";
+      : "a chain or settings of your own: pick a preset to run it";
     sel.disabled = busy;
     const m = say();   // the bar names a preset only while the list shows that one
+    if (alone && !busy && m && typeof S === "object" && (S.header || {}).unit) {   // said on the page too: a phone has no tooltip
+      if (!m.classList.contains("err")) m.textContent = p ? p.description : "";
+      return;
+    }
     if (!busy && m && m.textContent.startsWith("preset: ") && !(p && m.textContent.startsWith(`preset: ${p.title}`)))
       m.textContent = "";
   }
@@ -64,17 +68,27 @@ const ChainPresets = (() => {
     return !!(r && d && same(r, d));
   }
 
+  let offline = false;       // the message beside the menu says there is no link: it goes with the next stream
+  function streaming() {
+    if (!offline) return;
+    offline = false;
+    const m = say();
+    m.textContent = ""; m.classList.remove("err");
+    sync();
+  }
+
   async function pick(name) {
     const m = say();
-    busy = true; sync();
+    busy = true; offline = false; picked = name; sync();
     m.textContent = "running the preset ..."; m.classList.remove("err");
     const r = await ChainEdit.applyPreset(name);
     busy = false;
-    const good = r && r.state === "ready";
-    m.textContent = good ? `preset: ${r.title}` + (r.note ? ` (${r.note})` : "")
+    const good = r && r.state === "ready", about = (list.find((x) => x.name === name) || {}).description;   // a phone has no tooltip
+    m.textContent = good ? `preset: ${r.title}` + (r.note ? ` (${r.note})` : "") + (about ? `. ${about}` : "")
       : (r && r.message) || "the preset could not run";
     m.classList.toggle("err", !good);
     sync();
+    offline = !!(r && r.offline);
     return r;
   }
 
@@ -97,5 +111,5 @@ const ChainPresets = (() => {
   }
 
   init();
-  return { load, sync, standalone, pick, list: () => (list ? list.map((p) => ({ ...p })) : null) };
+  return { load, sync, streaming, standalone, pick, busy: () => busy, list: () => (list ? list.map((p) => ({ ...p })) : null) };
 })();

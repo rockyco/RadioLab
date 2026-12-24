@@ -68,10 +68,10 @@ def page(frames, tmp_path, api=None, control=None, width=None):
 GRAPH = {"blocks": [{"name": "rx", "title": "RX", "views": ["correlation"]}], "edges": []}
 
 
-def _stream(stream):
+def _stream(stream, of=None):
     def frames(backend):
         yield ("session", {"backend": "math", "backends": {"math": {}}, "graph": GRAPH,
-                           **({"stream": stream} if stream else {})}, None)
+                           **({"stream": stream} if stream else {}), **({"stream_of": of} if of else {})}, None)
         for p in range(3, 200):
             yield ("correlation", {"block": "rx", "basis": "model", "packet": p, "shape": [4], "dtype": "f32"},
                    np.arange(4, dtype=np.float32).tobytes())
@@ -80,22 +80,24 @@ def _stream(stream):
 
 # -- finding 1: the status word is each backend's own basis -------------------------------------------------------
 def test_every_session_header_states_its_backends_basis(tmp_path, gallery):  # noqa: F811
-    """Public: the rtl gallery and the recorded board replay say "replay", math "live"; an rtl gateway that runs now
-    (the demo tier, no gallery) says "live"."""
+    """Public: the rtl gallery and the recorded board replay say "replay", math "computed"; an rtl gateway that
+    runs now (the demo tier, no gallery) says "computed" too: its run is finished before it is played."""
     app = P.PublicApp(tmp_path, gallery, None)
     try:
-        assert app.live.session_header("math")["stream"] == "live"
+        assert app.live.session_header("math")["stream"] == "computed"
         assert app.live.session_header("rtl")["stream"] == "replay"
     finally:
         app.close()
     live = WifiLive.__new__(WifiLive)
     live.board, live.board_live, live.offer = None, None, {"state": "ok", "cases": {}}
     assert live.recorded("rtl") is False and live.recorded("math") is False
+    assert live.stream_word("rtl") == live.stream_word("math") == "computed"
 
 
-@pytest.mark.parametrize("stream,word", [("replay", "replay"), ("live", "live")])
-def test_the_status_word_follows_the_header_and_pause(tmp_path, stream, word):
-    with page(_stream(stream), tmp_path) as (cdp, wait_for):
+@pytest.mark.parametrize("stream,of,word", [("replay", None, "replay"), ("live", None, "live"), ("computed", None, "computed"),
+                                            ("computed", "RTL", "computed (RTL)"), ("replay", "stored RTL run", "replay (stored RTL run)")])
+def test_the_status_word_follows_the_header_and_pause(tmp_path, stream, of, word):
+    with page(_stream(stream, of), tmp_path) as (cdp, wait_for):
         status = "document.querySelector('#status').textContent"
         wait_for(lambda: ", packet" in (cdp.eval(status) or ""), "no packet")
         assert cdp.eval(status).startswith(word + ", packet"), cdp.eval(status)
@@ -107,6 +109,55 @@ def test_the_status_word_follows_the_header_and_pause(tmp_path, stream, word):
                  "document.dispatchEvent(new Event('visibilitychange'))")   # a hidden tab pauses: not "live" either
         time.sleep(0.5)
         assert cdp.eval(status).startswith("paused: tab hidden"), cdp.eval(status)
+
+
+def test_the_marks_name_each_plots_own_basis_and_a_block_never_passes_a_models_plot_off_as_the_rtls(tmp_path):
+    """The header says that rx ran as RTL and ch as a recording's reference; the plots say model, both, and reference."""
+    graph = {"blocks": [{"name": "rx", "title": "RX", "views": ["correlation", "estimates"], "basis": "RTL", "group": "one design"},
+                        {"name": "ch", "title": "CH", "views": ["correlation"]}], "edges": []}
+
+    def frames(backend):
+        yield ("session", {"backend": "math", "backends": {"math": {}}, "graph": graph, "stream": "computed", "source": True}, None)
+        for p in range(3, 200):
+            head = {"packet": p, "shape": [4], "dtype": "f32"}
+            yield ("correlation", {**head, "block": "rx", "basis": "model"}, np.arange(4, dtype=np.float32).tobytes())
+            yield ("estimates", {"block": "rx", "basis": "RTL", "bases": ["RTL", "model"], "packet": p, "rows": []}, None)
+            yield ("correlation", {**head, "block": "ch", "basis": "reference"}, np.arange(4, dtype=np.float32).tobytes())
+    with page(frames, tmp_path) as (cdp, wait_for):
+        run = lambda basis: cdp.eval("onSession({backend: 'math', backends: {math: {}}, stream: 'computed', source: true, graph: " + json.dumps({**graph, "blocks": [      # noqa: E731
+            {**graph["blocks"][0], "basis": basis}, graph["blocks"][1]]}) + "}); 1")
+        made = lambda b: cdp.eval(f"(document.querySelector('.node[data-block=\"{b}\"] .made') || {{}}).textContent") or ""      # noqa: E731
+        wait_for(lambda: "plots" in made("rx") and made("ch"), "no marks")
+        assert made("rx") == "RTL; some plots: software model" and made("ch") == "reference"
+        tags = cdp.eval("[...document.querySelectorAll('#panels .panel[data-block=\"rx\"]')].map((p) => p.dataset.view + ': ' + p.querySelector('.basis').textContent).join('; ')")
+        assert "correlation: software model" in tags and "estimates: RTL + software model" in tags, tags
+        assert cdp.eval("document.querySelector('.node-group').textContent") == "one design"
+        cdp.eval("document.querySelector('.node[data-block=\"rx\"] .code-toggle').click()")     # the code is the model's, also of a block the RTL ran
+        code = lambda: cdp.eval("document.querySelector('#graph-code header b').textContent")      # noqa: E731
+        assert code() == "RX: the software model's Python, not the RTL's (read-only)" and cdp.eval("Graph.whose('rx')") in code()
+        run("model")                       # the same chain and the same plots, another run: the block's mark follows the run
+        wait_for(lambda: made("rx") == "software model; some plots: RTL", made("rx"))
+        assert code() == "RX: the software model's Python (read-only)"      # an open listing follows the run too
+        run("RTL")
+        wait_for(lambda: made("rx") == "RTL; some plots: software model", made("rx"))
+
+
+@pytest.mark.parametrize("bases", [["RTL"], ["model", "RTL"], ["RTL", "RTL"], ["RTL", "guess"], "RTL"])
+def test_a_message_from_two_sources_lists_both_its_own_basis_first(bases):
+    from radiolab.views import protocol
+
+    head = {"block": "rx", "packet": 0, "basis": "RTL", "rows": []}
+    protocol.encode("estimates", {**head, "bases": ["RTL", "model"]}, None)
+    with pytest.raises(ValueError, match="bases"):
+        protocol.encode("estimates", {**head, "bases": bases}, None)
+
+
+def test_the_sweep_refuses_live_over_a_computed_or_stored_run():
+    from ui_audit_sweep import false_live
+
+    assert false_live("live, slot 12, run 2", "math", "") and false_live("live, slot 12", "rtl", "simulated in a stored run of 2026-12-22")
+    assert false_live("live, packet 3", "board", "Board: a recorded run, replayed")
+    assert not false_live("live, packet 3", "board", "Board: live") and not false_live("computed (model), slot 12, run 2", "math", "")
 
 
 # -- findings 2 and 3: an open block's stages under board say why; a missing packet reads as a visitor sentence --
@@ -312,7 +363,7 @@ def _raster_caption(v: dict) -> str:
     assert fn, "draw.js has no rasterCaption: the raster caption cannot be read"
     if shutil.which("node") is None:
         pytest.skip("no node on PATH")
-    return subprocess.run(["node", "-e", f"{fn.group(0)}\nprocess.stdout.write(rasterCaption({json.dumps(v)}))"],
+    return subprocess.run(["node", "-e", f"const Words = {{say: (s) => s}};\n{fn.group(0)}\nprocess.stdout.write(rasterCaption({json.dumps(v)}))"],
                           capture_output=True, text=True, check=True, timeout=30).stdout
 
 

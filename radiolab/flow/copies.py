@@ -100,7 +100,7 @@ def reproduction(last: dict, view: str, h: dict, body, of: set, titles) -> dict 
     the caller (``remember``)."""
     b, frame = h.get("block"), h.get("frame")
     x = next((u for u in sorted(of) if (u, view, frame) in last), None)
-    if x is None or body is None or h.get("withheld"):
+    if x is None or body is None or h.get("withheld") or h.get("partial"):     # partial: more of it is still to come
         return None
     mine, theirs = bytes(body), last[(x, view, frame)]
     if mine == theirs:

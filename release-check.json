@@ -23,6 +23,11 @@
    "about": "The Wi-Fi demo on another chain file (an I/Q imbalance block in the link)"
   },
   {
+   "run": "python -m radiolab.desktop --data data --no-browser",
+   "serve": "http://127\\.0\\.0\\.1:\\d+/",
+   "about": "The Wi-Fi demo with recorded RTL simulation and FPGA board runs: open the URL it prints and choose one in the page's Backend menu (without --no-browser it opens the page itself)"
+  },
+  {
    "run": "python -m radiolab.demos.tone --serve",
    "serve": "http://127\\.0\\.0\\.1:\\d+/",
    "about": "The tone demo: a tone through a channel, the smallest complete profile"

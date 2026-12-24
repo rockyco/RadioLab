@@ -64,9 +64,9 @@
   <p class="caption graph-guide">The running chain<span data-guide="edit"> (<b>Edit chain</b> composes another)</span>: click or tap a block to open its views and
     knobs below<span data-guide="edit">; its <b>&#x22EF;</b>, a double-click or a long press configures or deletes it here; click an edge's label to
     insert a block on it</span>. A mouse drags a block to rearrange the graph; on a touch screen a swipe scrolls the page.
-    Each badge names the basis of a view: <b class="basis" data-basis="model">model</b> <b class="basis" data-basis="RTL">RTL</b>
+    Each block and each plot is marked with what made it in the run on screen: <b class="basis" data-basis="model">software model</b> <b class="basis" data-basis="RTL">RTL</b>
     <b class="basis" data-basis="board">board</b> <b class="basis" data-basis="reference">reference</b><span data-basis="reference"> (an
-    open-source receiver installed on your machine)</span>. Double-click a plot to open it large; there scroll or double-click to
+    open-source receiver, where one is installed)</span> <b class="basis" data-basis="recording">recording</b>. Double-click a plot to open it large; there scroll or double-click to
     zoom (Shift: the other axis, or out), drag to move, the ×N badge to go back, Esc to close.</p>
 </section>
 <section id="chainedit" class="chainedit" hidden aria-label="chain editor">
@@ -106,7 +106,7 @@
   </header>
   <div class="subwrap"><svg id="subsvg" class="subsvg" role="img" aria-label="RX-PHY stage graph"></svg></div>
   <p class="caption">The receiver's processing stages in receive order, receive control as a band below (its
-    edges dashed; a selected stage lights its edges). Dots: <b class="basis" data-basis="model">model</b> <b class="basis" data-basis="RTL">RTL</b>
+    edges dashed; a selected stage lights its edges). Dots: <b class="basis" data-basis="model">software model</b> <b class="basis" data-basis="RTL">RTL</b>
     (the internal stages are shown in a private evaluation) <b class="basis" data-basis="none">no public view</b>. Drag with a mouse or two fingers
     to pan, Ctrl/Cmd + wheel or a pinch to zoom (one finger scrolls the page); click or tap a stage for its views,
     its <b>&lt;/&gt;</b> for its Python. A stage tagged <b>knobs</b> has settings of the
@@ -124,6 +124,7 @@
   <div id="knobs" class="knobs"></div>
   <main id="panels" class="panels"></main>
 </section>
+<button id="insp-back" class="open insp-back" type="button" hidden>back to the graph</button>
 <script src="matlab_colors.js"></script>
 <script src="plots.js"></script>
 <script src="zoom.js"></script>

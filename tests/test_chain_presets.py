@@ -99,6 +99,22 @@ def test_a_preset_runs_from_the_start_values_and_an_applied_chain_is_custom(tmp_
 
 
 @pytest.mark.private   # needs the receiver model: skipped in a clone without it
+def test_the_header_says_when_a_setting_left_the_preset(tmp_path):
+    """Visitor review, 2026-12-24: the menu still read the default's name at -5 dB."""
+    live = Live(tmp_path)
+    moved = lambda: live.session_header("math").get("settings_moved", False)       # noqa: E731
+    put = lambda b, k, v: live.control({"cmd": "set", "block": b, "param": k, "value": v})     # noqa: E731
+    live.start() if hasattr(live, "start") else None
+    assert not moved()
+    was = live.values["channel"]["snr_db"]
+    assert put("channel", "snr_db", 12.0)["state"] == "ready" and moved()
+    assert put("channel", "snr_db", was)["state"] == "ready" and not moved(), "back at its own value it is the preset again"
+    assert put("views", "nfft", next(k for k in live.knobs("math")["views"] if k["name"] == "nfft")["allowed"][0])["state"] == "ready" and not moved()
+    put("channel", "snr_db", 12.0)
+    assert live.apply_preset("low_snr")[0] == 200 and not moved() and live.values["channel"]["snr_db"] == 14.0
+
+
+@pytest.mark.private   # needs the receiver model: skipped in a clone without it
 def test_public_allows_the_preset_and_still_refuses_a_chain(tmp_path):
     app = P.PublicApp(tmp_path, None, None)
     try:
@@ -141,10 +157,10 @@ def test_the_server_carries_the_preset_body(tmp_path):
 # 0.2.0 low_snr words ("some packets are lost") were true of AlgoSilicon's receiver only (2026-12-17).
 CLAIMS = {
     "every packet decodes": lambda lost, n: lost == 0,
-    "keep every packet": lambda lost, n: lost == 0,
+    "nearly all packets": lambda lost, n: lost <= n // 4,      # one run cannot show "every": over 73 runs of 12, 6 lost some (2026-12-24)
     "defragmented at the receiver": lambda lost, n: lost == 0,
     "are lost": lambda lost, n: lost > 0,
-    "an occasional packet is lost": lambda lost, n: lost <= n // 4,
+    "may lose one or two": lambda lost, n: lost <= n // 4,      # 19 of 45 runs lost one or two (2026-12-24), so not "occasional"
 }
 NEEDS_RX = pytest.mark.skipif(private.receiver() is None, reason="RADIOLAB_RX=none: no receiver runs")
 
@@ -225,3 +241,18 @@ def test_each_preset_reproduces_its_digest_under_the_public_gateway_recipe(tmp_p
         assert st == 200 and res["vetted"] and res["digest"] == res["expected"] == want, (name, res["recipe"])
     finally:
         app.close()
+
+
+def test_no_presets_name_promises_what_its_settings_do_not_do():
+    """Found 2026-12-24: "Clean link" ran at 25 dB with 50 ns of multipath and a 30 kHz offset."""
+    from radiolab.demos import wifi_knobs
+    start = wifi_knobs.DEFAULTS["channel"]
+    for name in NAMES:
+        p = json.loads((WB.CHAINS / f"wifi_preset_{name}.json").read_text())
+        ch = {**start, **p.get("settings", {}).get("channel", {}), **{k: v for b in p["blocks"] for k, v in b.get("params", {}).items()}}
+        if any(w in p["title"].lower() for w in ("clean", "ideal", "perfect", "no noise")):
+            assert ch["delay_spread_ns"] == 0 and ch["cfo_hz"] == 0, p["title"]
+        if "low snr" in p["title"].lower():
+            assert ch["snr_db"] < start["snr_db"]
+        if "multipath" in p["title"].lower():
+            assert ch["delay_spread_ns"] > start["delay_spread_ns"] and ch["cfo_hz"] > start["cfo_hz"]

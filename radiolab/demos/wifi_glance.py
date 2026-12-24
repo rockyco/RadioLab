@@ -98,9 +98,9 @@ def verdict(row: dict | None, got: bytes | None, framed: bool, absent: str, with
     """A packet's MAC RX tile: ``ok`` (FCS pass: kept, an MPDU acknowledged), ``fail`` (FCS fail: dropped, no Ack),
     ``missed`` (nothing decoded; ``absent`` says why when the receiver did not run here). A backend that gives no
     bytes (``withheld`` says why) but its own FCS verdict (``row["fcs_ok"]``) draws that verdict and says the bytes are
-    withheld; with no verdict either the tile is ``unavailable`` (``why``), never counted as missed."""
+    withheld; a packet it reports missed is missed; with no verdict the tile is ``unavailable`` (``why``)."""
     index = (row or {}).get("index")
-    if withheld and not got:
+    if withheld and not got and (row or {}).get("status") != "missed":     # a loss the backend reports is a loss
         ok = (row or {}).get("fcs_ok")
         if isinstance(ok, bool):        # a verdicts-only backend: its own FCS verdict, its bytes not returned
             act = ("Ack sent" if ok else "no Ack") if framed else ("kept" if ok else "dropped")

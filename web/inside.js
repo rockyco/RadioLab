@@ -67,7 +67,7 @@ const Inside = (() => {
     const r = await fetch(api(`api/${name}/view?packet=${pk}&stage=${encodeURIComponent(id)}`), { cache: "no-store" });
     const v = await r.json();
     if (request !== viewRequest || $("#inside").hidden) return;
-    $("#in-name").textContent = `${Sub.label(id)}, packet ${v.packet ?? pk}`;   // the packet of the data drawn
+    $("#in-name").textContent = `${Sub.label(id)}, ${Words.unit()} ${v.packet ?? pk}`;   // the packet of the data drawn
     if (!r.ok) { $("#in-msg").textContent = v.error || r.status; return; }
     if (v.lease !== lease) {
       setLease(v.lease, v.lease === "active" ? null : []);
@@ -95,6 +95,7 @@ const Inside = (() => {
     });
     while (box.children.length > stagePanels.length) box.lastElementChild.remove();
     panelStage = key;
+    if (!S.renewed.has(block)) box.classList.remove("stale");
     draws.forEach((draw) => draw());   // paint the attached canvases before the browser presents this update
   }
 
@@ -120,6 +121,7 @@ const Inside = (() => {
   let trailing = null;   // a throttled call leaves one trailing call: the last packet of a run is always fetched
   function refresh() {
     syncTrace();
+    if (S.renewed.has(block)) return;      // the server still holds the old settings' run
     if ($("#inside").hidden) return;
     const wait = refreshMs() - (performance.now() - asked);
     if (inflight || wait > 0) {
@@ -128,6 +130,34 @@ const Inside = (() => {
     }
     inflight = true; asked = performance.now();
     Promise.allSettled([minis(), stage ? pick(stage, true) : null]).finally(() => { inflight = false; });
+  }
+
+  // the block's settings changed (app.js renew): what was asked of the old run is not shown when it lands, and a
+  // stage's picture goes as the chain's does
+  // (``refusable``: restore() brings it back if the server refuses the change)
+  function renew(blocks, refusable = false) {
+    if (!blocks.includes(block) || $("#inside").hidden) return;
+    viewRequest++; minisRequest++;
+    document.querySelectorAll("#in-panels canvas").forEach((cv) => {
+      const had = cv.stageMedia;
+      if (!refusable) cv.stageBefore = null;
+      if (!had || !had.fragments) return;
+      if (refusable) cv.stageBefore = had;
+      Media.draw(cv, cv.stageMedia = { pending: true }, () => {});
+    });      // a frame as sent stays: the block's own change replaces it
+    $("#in-panels").classList.add("stale");       // the rest of the stage is the old run's until it is fetched again
+  }
+
+  function restore() {        // the change was refused: the stage is still the run's own
+    const box = $("#in-panels");
+    if (!box.classList.contains("stale")) return;
+    box.querySelectorAll("canvas").forEach((cv) => {
+      const m = cv.stageBefore;
+      if (!m || !cv.stageMedia.pending) return;
+      cv.stageMedia = m; cv.stageBefore = null;
+      Media.draw(cv, m, function draw() { if (cv.isConnected && cv.stageMedia === m) Media.draw(cv, m, draw); });
+    });
+    box.classList.remove("stale");
   }
 
   async function minis() {   // every stage node's mini-plot, one request for all of them
@@ -167,6 +197,6 @@ const Inside = (() => {
     $("#in-trace").addEventListener("click", trace);
   }
 
-  return { tuning, open, pick, trace, wire, packet, refresh, block: () => block };
+  return { tuning, open, pick, trace, wire, packet, refresh, renew, restore, block: () => block };
 })();
 Inside.wire();

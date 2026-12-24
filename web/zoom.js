@@ -30,9 +30,9 @@ const Zoom = (() => {
   const get = (block, view) => views.get(block + "/" + view) || FULL;
   const plotPanel = (t) => {               // the panel of a zoomable plot canvas, large or not
     const p = t && t.tagName === "CANVAS" && t.closest(".panel[data-block][data-view]");
-    return p && AXES[p.dataset.view] ? p : null;
+    return p && (AXES[p.dataset.view] || CHARTS.includes(p.dataset.view)) ? p : null;   // a chart opens large; its axes are fixed
   };
-  const panelOf = (t) => { const p = plotPanel(t); return p && p.classList.contains("zoom-view") ? p : null; };
+  const panelOf = (t) => { const p = plotPanel(t); return p && AXES[p.dataset.view] && p.classList.contains("zoom-view") ? p : null; };
 
   // field-exact zoom steps: a button per field the panel's data carries at sample resolution (an envelope's ``fine``
   // span, from the model's field table), each setting the view to exactly that field; "all" back to the full view
@@ -77,6 +77,7 @@ const Zoom = (() => {
     shade.appendChild(p);
     shade.addEventListener("click", (e) => { if (e.target === shade || e.target.closest(".zoom-close")) close(); });
     document.body.appendChild(shade);
+    markOld();
     p.querySelector(".zoom-steps")?.cue();
     changed(block, view);
   }
@@ -130,7 +131,7 @@ const Zoom = (() => {
     if (!p || onBadge(e.target, e)) return;
     e.preventDefault();
     if (!p.classList.contains("zoom-view")) open(p.dataset.block, p.dataset.view);
-    else scale(p, e.target, e, e.shiftKey ? 0.5 : 2, false);
+    else if (AXES[p.dataset.view]) scale(p, e.target, e, e.shiftKey ? 0.5 : 2, false);
   });
   document.addEventListener("pointerdown", (e) => {
     const p = panelOf(e.target);
@@ -141,7 +142,7 @@ const Zoom = (() => {
   });
   document.addEventListener("pointermove", (e) => {
     const t = e.target, p = panelOf(t);
-    const small = !p && plotPanel(t);
+    const small = !p && !t.closest?.(".zoom-view") && plotPanel(t);
     if (small) t.title = "double-click to open large";
     if (p && !drag) t.style.cursor = onBadge(t, e) ? "pointer" : get(p.dataset.block, p.dataset.view) !== FULL ? "grab" : "zoom-in";
     if (!drag) return;

@@ -46,7 +46,7 @@ LABELS = {"detect_offset": "detected at sample", "timing_offset": "timing offset
           "length": "length", "rate": "rate", "parity": "parity", "crc": "CRC", "cbw": "bandwidth"}
 VALUES = {"sig_crc_ok": {True: "ok", False: "failed", None: "not in this format"},
           "sigb_crc_ok": {True: "ok", False: "failed", None: "not in this format"},
-          "stage_failed": {None: "none: every stage ran"},
+          "stage_failed": dict.fromkeys((None, ""), "none"),
           "*": {"HT-MF": "HT mixed", "Non-HT": "non-HT", "VHT": "VHT"}}
 
 

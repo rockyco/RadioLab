@@ -13,7 +13,7 @@ const Graph = (() => {
   const pos = {};            // block -> {x, y}: survives a re-sent session, so a dragged layout stays
   // the auto layout (layout() below): block -> {row, col, stack}; a dragged block leaves it and keeps its pos
   const slot = {}, dragged = new Set();
-  const PAD = 16, MINW = 150, MAXW = 230, LANE = 16, STACK = 14, ROWGAP = 22;
+  const PAD = 16, MINW = 150, MAXW = 230, LANE = 16, STACK = 14, ROWGAP = 22, FRAME = 14;
   let spec = { blocks: [], edges: [] }, onSelect = () => {}, selected = null;
   // on-graph chain edits (GraphEdit below): the graph drawn is xf(the session's graph), post() runs after each build,
   // picks hear a click on a block or an edge, selEdge is the picked edge ("src->dst")
@@ -79,7 +79,8 @@ const Graph = (() => {
     if (!shown()) return;
     const view = $("#graphview"), { w, gap } = geometry(), rows = {};
     for (const b of spec.blocks) if (slot[b.name] && !dragged.has(b.name)) (rows[slot[b.name].row] ||= []).push(b.name);
-    let top = PAD;
+    const framed = spec.blocks.some((b) => b.group) ? FRAME : 0;   // room for a frame and its name above each row
+    let top = PAD + framed;
     for (const r of Object.keys(rows).map(Number).sort((a, b) => a - b)) {
       const colY = {};
       let bottom = top;
@@ -91,7 +92,30 @@ const Graph = (() => {
         colY[s.col] = y + node.offsetHeight + STACK;
         bottom = Math.max(bottom, y + node.offsetHeight);
       }
-      top = bottom + 18 + LANE * lanes(r) + ROWGAP;
+      top = bottom + 18 + LANE * lanes(r) + ROWGAP + framed;
+    }
+    frames();
+  }
+
+  // the blocks of one design (the header's ``group``): a named frame around its neighbours in each row; a dragged block
+  // leaves the frame, as it leaves its row
+  function frames() {
+    const view = $("#graphview"), boxes = {};
+    view.querySelectorAll(".node-group").forEach((n) => n.remove());
+    for (const b of spec.blocks) {
+      const node = b.group && slot[b.name] && !dragged.has(b.name) && $(`.node[data-block="${b.name}"]`, view);
+      if (!node) continue;
+      const key = b.group + "/" + slot[b.name].row, p = pos[b.name], m = (boxes[key] ||= { name: b.group, x0: 1e9, y0: 1e9, x1: 0, y1: 0 });
+      m.x0 = Math.min(m.x0, p.x); m.y0 = Math.min(m.y0, p.y);
+      m.x1 = Math.max(m.x1, p.x + node.offsetWidth); m.y1 = Math.max(m.y1, p.y + node.offsetHeight);
+    }
+    const all = Object.values(boxes), parts = (name) => all.filter((x) => x.name === name);
+    for (const m of all) {
+      const f = document.createElement("div");
+      f.className = "node-group";
+      Object.assign(f.style, { left: m.x0 - 8 + "px", top: m.y0 - 20 + "px", width: m.x1 - m.x0 + 16 + "px", height: m.y1 - m.y0 + 28 + "px" });
+      f.append(Object.assign(document.createElement("span"), { textContent: m.name + (parts(m.name).length > 1 ? ` (part ${parts(m.name).indexOf(m) + 1} of ${parts(m.name).length})` : "") }));
+      view.prepend(f);
     }
   }
 
@@ -106,6 +130,18 @@ const Graph = (() => {
     return r;
   }
 
+  // the glance's caption (flow.live): the note's first sentence under the mini-plot, the whole its tooltip
+  function tell(n, note) {
+    const first = note.split(". ")[0];
+    n.textContent = first.endsWith(".") ? first : first + "."; n.title = note;
+  }
+  function retell() {   // the same graph on a new run: a caption that says something else now is written again
+    for (const b of spec.blocks) {
+      const n = $(`.node[data-block="${b.name}"] .node-note:not(.code-reason)`, $("#graphview"));
+      if (n && b.note && n.title !== b.note) tell(n, b.note);
+    }
+  }
+
   let shape = "";
   function build(graph, select) {
     raw = graph;
@@ -117,10 +153,12 @@ const Graph = (() => {
     const view = $("#graphview");
     // a re-sent session with the same structure (every loop of the stream) keeps the nodes as they are: their
     // plots, an open code view and its scroll position; knob values are not part of the structure
-    const now = JSON.stringify([spec.blocks.map((b) => [b.name, b.title, b.inputs, b.outputs, b.views]),
+    const now = JSON.stringify([spec.blocks.map((b) => [b.name, b.title, b.inputs, b.outputs, b.views, b.group]),
       spec.edges.map((e) => [e.src, e.dst]), spec.source, spec.editable]);
     if (now === shape && view.querySelector(".node")) {   // kept: nothing moves, unless a relayout() asked for it
       if (spec.blocks.some((b) => !slot[b.name] && !dragged.has(b.name))) { layout(); edges(); }
+      retell();
+      spec.blocks.forEach((b) => made(b.name));     // the same chain, run by something else now
       mark(selected); post(); return false;
     }
     shape = now;
@@ -133,15 +171,15 @@ const Graph = (() => {
       node.className = "node";
       node.dataset.block = b.name;
       node.style.width = w + "px";
-      node.innerHTML = `<header><b></b><span class="busy-tag">processing</span><span class="acts"></span></header>
+      node.innerHTML = `<header><b></b><span class="busy-tag">processing</span><span class="acts"></span></header><p class="made" hidden></p>
         <div class="ports"><div class="ins"></div><div class="outs"></div></div>
         <canvas class="mini"></canvas><div class="badges"></div>`;
       $("header b", node).textContent = short(b.title || b.name);
       $("header b", node).title = b.title || b.name;
       $("canvas.mini", node).setAttribute("aria-label", `${b.title || b.name} view`);   // its label, never its id
-      if (b.note) {   // the glance's caption (flow.live): its first sentence under the mini-plot, the whole its tooltip
-        const n = document.createElement("p"), first = b.note.split(". ")[0];
-        n.className = "node-note"; n.textContent = first.endsWith(".") ? first : first + "."; n.title = b.note;
+      if (b.note) {
+        const n = document.createElement("p");
+        n.className = "node-note"; tell(n, b.note);
         $("canvas.mini", node).after(n);
       }
       if (b.code_reason) {   // no published code: the node says why, never a button that fails (0d2)
@@ -151,9 +189,13 @@ const Graph = (() => {
       } else if (spec.source) {   // the block's own Python, shown inside the node: only where the profile serves it
         const c = document.createElement("button");
         c.type = "button"; c.className = "open code-toggle"; c.textContent = "</>";
-        c.title = "show the Python this block runs (public model, read-only)";
+        c.title = "show this block's Python (the software model's, read-only)";
         c.addEventListener("pointerdown", (e) => e.stopPropagation());
-        c.addEventListener("click", (e) => { e.stopPropagation(); code(b.name, !coded.has(b.name)); });
+        c.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const loaded = code(b.name, !coded.has(b.name));
+          if (!card().hidden) bringListing(card(), loaded);
+        });
         $("header .acts", node).append(c);
       }
       if (b.inside) {  // a block that declares a stage graph opens into it (inside.js)
@@ -176,6 +218,7 @@ const Graph = (() => {
       drag(node, b.name);
       view.append(node);
     }
+    spec.blocks.forEach((b) => made(b.name));
     layout();
     mark(selected);
     edges();
@@ -213,10 +256,21 @@ const Graph = (() => {
     const fresh = !coded.has(name) || k.hidden;
     coded.add(name);
     if (toggle) toggle.setAttribute("aria-pressed", "true");
-    $("header b", k).textContent = `${$("header b", node).title || name}: Python (read-only)`;
+    entitle(name);
     k.hidden = false;
-    if (fresh) Code.into($(".node-code", k), "block=" + encodeURIComponent(name));
+    if (fresh) return Code.into($(".node-code", k), "block=" + encodeURIComponent(name));
   }
+
+  // Esc closes the listing, but first what lies over it: heard before the large view and the editor's pop-up close, while
+  // it can still be seen that one of them is open.
+  document.addEventListener("keydown", (e) => {
+    const k = $("#graph-code"), pop = $("#ge-pop"), name = [...coded][0];
+    if (e.key !== "Escape" || !k || k.hidden || !name || $(".zoom-view") || (pop && !pop.hidden)) return;
+    if (e.target.matches && e.target.matches("input, select, textarea")) return;
+    code(name, false);
+    const toggle = $(`.node[data-block="${name}"] .code-toggle`);
+    if (toggle) toggle.focus();
+  }, true);
 
   // A mouse or pen drags a block to rearrange the layout and a click selects it. A touch never moves a block: the
   // .node touch-action leaves a swipe to the browser (the page scrolls, and pointercancel ends the press here); a tap
@@ -238,7 +292,7 @@ const Graph = (() => {
       if (start.touch) { if (Math.hypot(dx, dy) > HOLD_PX) end(); return; }
       if (!start.moved && Math.hypot(dx, dy) < 5) return;
       start.moved = true;
-      dragged.add(name);
+      dragged.add(name); frames();
       pos[name] = { x: Math.max(0, start.px + dx), y: Math.max(0, start.py + dy) };
       node.style.left = pos[name].x + "px"; node.style.top = pos[name].y + "px";
       edges();
@@ -308,7 +362,7 @@ const Graph = (() => {
         hit.addEventListener("click", pick); lab.addEventListener("click", pick);
         svg.append(hit);
       }
-      lab.textContent = [e.rate_hz ? `${e.rate_hz / 1e6} MS/s` : Words.dtype(e.dtype), rate ? Plots.num(rate, 1, "pkt/s") : ""]
+      lab.textContent = [e.rate_hz ? `${e.rate_hz / 1e6} MS/s` : Words.dtype(e.dtype), rate ? Words.say(Plots.num(rate, 1, "pkt/s")) : ""]
         .filter(Boolean).join(direct ? "\n" : " · ");   // over a gap: two short lines, so it stays inside the gap
       lab.classList.toggle("two", direct);
       lab.title = "sample rate on this edge, and the stream's packets per second (the same on every edge; Speed sets it)" +
@@ -337,8 +391,8 @@ const Graph = (() => {
     document.querySelectorAll(".node").forEach((n) => n.classList.toggle("busy", blocks.includes(n.dataset.block)));
   }
 
-  function downstream(block) {
-    const out = new Set([block]);
+  function downstream(...blocks) {
+    const out = new Set(blocks);
     for (let k = 0; k < spec.blocks.length; k++) {
       for (const e of spec.edges) if (out.has(e.src.split(".")[0])) out.add(e.dst.split(".")[0]);
     }
@@ -356,11 +410,44 @@ const Graph = (() => {
       s.className = "badge" + (v === shown ? " glance" : "");
       const said = why ? (absent[v] ? "absent" : "withheld") : b;
       s.dataset.basis = said; s.dataset.view = v;
-      s.textContent = `${titles[v] || v} · ${said}`;
+      s.textContent = `${titles[v] || v} · ${why ? said : Words.brief(said)}`;
       if (why) s.title = why;
       return s;
     }));
+    drawn[block] = list.filter(([v]) => !held[v]).map(([, b]) => b);
+    made(block);
     edges();  // a badge row can change the node's height: the routed edges run below the lowest node
+  }
+
+  // A block's mark: [its basis, the words]. ``own``: what made the block's output in the run on screen (the session header);
+  // ``drawn``: the basis of each of its plots, from their messages. Plots of another basis than the block's are named, so a
+  // block that ran as RTL never passes the model's plots off as the RTL's.
+  function madeBy(own, drawn) {
+    const parts = [...new Set(drawn.flatMap((x) => String(x).split("+")))], first = own || parts.join("+");
+    if (!first) return ["", ""];
+    const other = parts.filter((x) => !first.split("+").includes(x)), all = drawn.every((x) => !String(x).split("+").some((y) => first.split("+").includes(y)));
+    return [first, Words.basis(first) + (other.length ? `; ${all ? "" : "some "}plots: ${Words.basis(other.join("+"))}` : "")];
+  }
+
+  // whose code a listing is, from the block's own mark: the Python is always the software model's, whatever ran the block
+  function whose(name) {
+    const b = spec.blocks.find((x) => x.name === name), [made] = madeBy(b && b.basis, drawn[name] || []);
+    const other = made.split("+").filter((x) => x && x !== "model");
+    return "the software model's Python" + (other.length ? `, not the ${other.map((x) => Words.basis(x)).join(" or the ")}'s` : "") + " (read-only)";
+  }
+  function entitle(name) {
+    const node = $(`.node[data-block="${name}"]`), k = $("#graph-code");
+    if (node && k && coded.has(name)) $("header b", k).textContent = `${$("header b", node).title || name}: ${whose(name)}`;
+  }
+
+  const drawn = {};   // {block: the basis of each plot it shows now}, from the messages (badges)
+  function made(name) {   // the block's own mark, under its title: written again when its plots or the run changes
+    const el = $(`.node[data-block="${name}"] .made`), b = spec.blocks.find((x) => x.name === name);
+    if (!el || !b) return;
+    entitle(name);
+    const [basis, words] = madeBy(b.basis, drawn[name] || []);
+    if (el.dataset.basis === basis && el.textContent === words) return;
+    el.dataset.basis = basis; el.textContent = words; el.hidden = !words;
   }
 
   const mini = (block) => $(`.node[data-block="${block}"] canvas.mini`);
@@ -379,6 +466,6 @@ const Graph = (() => {
   const rebuild = () => (raw ? build(raw, onSelect) : false);
   const markEdge = (key) => { selEdge = key; edges(); };
   const hooks = (o) => { xf = o.transform || xf; post = o.post || post; pickable = o.pickable || pickable; if (o.pick) picks.push(o.pick); };
-  return { build, edges, mark, busy, downstream, badges, mini, relayout, rebuild, markEdge, hooks, spec: () => spec,
+  return { build, edges, mark, busy, downstream, badges, whose, mini, relayout, rebuild, markEdge, hooks, spec: () => spec,
            editable: () => spec.editable };
 })();

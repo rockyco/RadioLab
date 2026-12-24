@@ -19,6 +19,10 @@ pip install -e '.[zmq]'
 pip install -e '.[crypto]'
 ```
 
+The first `pip install` line is enough for the demos. The others add what the tests, the ZeroMQ export and the encryption of 802.11 frames need.
+
+`pip install .` installs a copy that also runs outside the clone, page included. The recorded runs in `data` are not part of it: they are in the clone alone.
+
 The tests and the boundary check (the boundary check fails if anything that is not open appears in the tree):
 
 ```sh
@@ -44,6 +48,12 @@ The Wi-Fi demo on another chain file (an I/Q imbalance block in the link):
 
 ```sh
 python -m radiolab.demos.wifi --serve --chain radiolab/demos/chains/wifi_iq.json
+```
+
+The Wi-Fi demo with recorded RTL simulation and FPGA board runs: open the URL it prints and choose one in the page's Backend menu (without --no-browser it opens the page itself):
+
+```sh
+python -m radiolab.desktop --data data --no-browser
 ```
 
 The tone demo: a tone through a channel, the smallest complete profile:
@@ -78,6 +88,8 @@ print("spectrum (dB):", compute.spectrum(x, 64).round(1)[:8], "...")
 print("waterfall:", compute.waterfall_rows(x, 64, 16).shape, " envelope:", compute.envelope(x)[0].shape)
 PY
 ```
+
+To add a block, a view or a demo of your own, read [EXTENDING.md](EXTENDING.md).
 
 ## Demos
 
@@ -176,24 +188,36 @@ A session runs in three steps: **record** (the source and transmitter output, an
 ## What is in this repository
 
 - `radiolab/core` (7 files): the flowgraph: blocks, ports, frames, the graph and the session (record, process)
-- `radiolab/flow` (13 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
-- `radiolab/views` (8 files): the view computations, the wire protocol and the view server (animate)
+- `radiolab/flow` (14 files): the neutral demo loop: knobs, chains, the block registry, presets and the live session
+- `radiolab/views` (9 files): the view computations, the wire protocol and the view server (animate)
 - `radiolab/io` (3 files): SigMF and ZeroMQ input and output
 - `radiolab/backends` (3 files): the math backend and the reference-receiver plugin runner
 - `radiolab/demos` (37 files): the demo profiles over the core, the catalogue and the chain files
 - `radiolab/models/wifi` (12 files): the 802.11 a/n/ac TX, channel and open receiver models (floating point)
 - `radiolab/mac80211` (7 files): the 802.11 MAC framing model
-- `web` (22 files): the browser page: chain view, block panels and views
+- `web` (23 files): the browser page: chain view, block panels and views
 - `vectors` (30 files): SigMF test vectors
 - `reports` (3 files): cross-validation and throughput reports
 - `data` (10 files): recorded evidence data that the Wi-Fi demo's views replay
-- `tests` (73 files): the test suite and the boundary check
+- `examples` (3 files): a new block and a new demo, as docs/EXTENDING.md builds them
+- `tests` (76 files): the test suite and the boundary check
 
 Everything else is listed under What is commercial; `tests/boundary.py` fails if any of it appears in the tree.
 
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.3 (2026-12-24): A link that comes back by itself, and controls and presets that do what they say
+
+- A lost connection is noticed (also a silent one, after 20 s), said on the page and retried after 2, 5, 10, 20 and 30 s; the page keeps what it shows and its place, and settings made meanwhile are set on the next stream.
+- A visitor's newest page takes the place of that visitor's own oldest stream, so quick reloads are not refused; a page over the limit of its network address says so.
+- tests/ui_sweep.py judges every control by runs of the same seed, packet by packet, at or after the control's block.
+- The preset Clean link is called Default link (50 ns of multipath, 30 kHz offset); Multipath + CFO, IQ imbalance and Low SNR say what their runs lose, and the page shows a preset's description beside it.
+- A fragment that waits for the rest of its MSDU is held, not lost, in the MAC RX picture.
+- The opened MAC RX shows a backend's own FCS verdicts where it returns no decoded bytes, never "nothing decoded".
+- A finger takes a slider by moving sideways; a swipe up or down scrolls the page. The box of an edge opens beside its label.
+- For users of the repository: docs/EXTENDING.md and examples/ show how to add a block, a view and a demo; pip install . carries the page; a plain Wi-Fi run writes no report unless --report FILE is given; the guide shows how to open the recorded RTL and board runs; CITATION.cff says how to cite RadioLab.
+
 ### 0.3.2 (2026-12-21): Estimates table layout and concise documentation
 
 - Estimate tables keep their displayed name, value, reference and difference columns together when the verdict column is absent, including in narrow panels on desktop.

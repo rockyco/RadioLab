@@ -37,7 +37,7 @@ def empty_refills(E, ok):
     for key, held, text in got:
         ok(f"[empty] {key}: an empty message replaces the cleared view", held)
         if text is not None:    # its panel is on screen: the caption says what it holds, not that it is refilling
-            ok(f"[empty] {key}: the caption does not say Cleared after an empty message", not text.startswith("Cleared"),
+            ok(f"[empty] {key}: the caption does not say Cleared after an empty message", not text.startswith(("Cleared", "Waiting for the first")),
                text[:90])
 
 

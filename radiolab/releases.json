@@ -1,5 +1,35 @@
 [
  {
+  "version": "0.3.3",
+  "date": "2026-12-24",
+  "title": "A link that comes back by itself, and controls and presets that do what they say",
+  "changes": [
+   "A lost connection is noticed (also a silent one, after 20 s), said on the page and retried after 2, 5, 10, 20 and 30 s; the page keeps what it shows and its place, and settings made meanwhile are set on the next stream.",
+   "A visitor's newest page takes the place of that visitor's own oldest stream, so quick reloads are not refused; a page over the limit of its network address says so.",
+   "tests/ui_sweep.py judges every control by runs of the same seed, packet by packet, at or after the control's block.",
+   "The preset Clean link is called Default link (50 ns of multipath, 30 kHz offset); Multipath + CFO, IQ imbalance and Low SNR say what their runs lose, and the page shows a preset's description beside it.",
+   "A fragment that waits for the rest of its MSDU is held, not lost, in the MAC RX picture.",
+   "The opened MAC RX shows a backend's own FCS verdicts where it returns no decoded bytes, never \"nothing decoded\".",
+   "A finger takes a slider by moving sideways; a swipe up or down scrolls the page. The box of an edge opens beside its label.",
+   "For users of the repository: docs/EXTENDING.md and examples/ show how to add a block, a view and a demo; pip install . carries the page; a plain Wi-Fi run writes no report unless --report FILE is given; the guide shows how to open the recorded RTL and board runs; CITATION.cff says how to cite RadioLab."
+  ],
+  "breaking": [],
+  "harness": "3d27b88820dc46c9dc93894bc8c9c9c6d144005b",
+  "rtl_pins": {
+   "wifi_rx": "b9f3ac5d0a6d502533e030c50af652a42579fe142d5f130a33e39f05d2ecb63f"
+  },
+  "references": {
+   "mac": "96ae4deca81f1b4b8110fa27ebdf9a0f7c0ba09c"
+  },
+  "plain": [
+   "If the connection drops, the page says so, keeps what you were looking at and comes back by itself.",
+   "Every block and plot is marked with what made it: a software model, a simulation of our RTL, an FPGA board or a recording.",
+   "Presets show what they do, on a phone too. \"Clean link\" is now \"Default link\", because it has mild echoes and a small frequency offset.",
+   "On a phone, a swipe over a slider scrolls the page; move the finger sideways to change the value.",
+   "In the picture view, pieces that have arrived and wait for the rest are no longer counted as lost."
+  ]
+ },
+ {
   "version": "0.3.2",
   "date": "2026-12-21",
   "title": "Estimates table layout and concise documentation",

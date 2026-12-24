@@ -13,6 +13,7 @@ const Presence = (() => {
   const HIDDEN_GRACE_S = secs("hidden_grace_s", 60);   // hidden this long: the stream closes and its place is free
   const AWAY_S = secs("away_s", 600);                   // no pointer, key, touch or scroll this long: paused, closed
   const RETRY_S = [5, 10, 20, 30];                      // a refused newcomer's waits, the last repeated
+  const LOST_S = [2, 5, 10, 20, 30];                    // a lost connection's
   const RESUMED_S = 4;                                  // how long the "resumed" note stays
   let held = null;           // why the page keeps its stream closed: "hidden" | "away" | "expired" | null
   let hidePaused = false;    // the page (not the visitor) paused the stream when the tab was hidden
@@ -31,16 +32,35 @@ const Presence = (() => {
       btn.type = "button"; btn.textContent = action.label; btn.addEventListener("click", action.run);
       parts.push(btn);
     }
+    // On a page scrolled down to the graph or further it floats over the top edge and takes no room, so what is read never
+    // moves; where the header is on the screen it has its own line. One that got its line there and goes further down
+    // takes the page with it.
+    const graph = document.querySelector("section.graph"), top = () => graph.getBoundingClientRect().top;
+    if (b.hidden) b.classList.toggle("over", top() <= 0);
+    const at = window.scrollY > 0 ? top() : null, down = top() + window.scrollY;
     b.replaceChildren(...parts);
     b.hidden = !text;
+    const by = at == null ? 0 : top() - at;            // none where the browser has already held its place
+    if (place != null) place += top() + window.scrollY - down;      // the heading a new stream keeps in place moved with it (app.js)
+    if (by) window.scrollBy({ top: by, behavior: "instant" });
     b.dataset.state = held || (refused ? "busy" : text ? "note" : "");
   }
 
+  // Scrolled up until the header shows, a floating notice gets its own line there too: it never covers the title or menus.
+  window.addEventListener("scroll", () => {
+    const b = box(), graph = document.querySelector("section.graph"), top = graph.getBoundingClientRect().top;
+    if (b.hidden || top <= 0 || !b.classList.contains("over")) return;
+    b.classList.remove("over");
+    if (place != null) place += graph.getBoundingClientRect().top - top;
+  }, { passive: true });
+
   function reopen(announce) {
+    const lost = refused && refused.lost ? refused.message : null;
     held = null; refused = null;
     clearTimeout(retryTimer);
     show("");
-    connect(S.asked == null ? null : S.asked);
+    connect(S.asked == null ? null : S.asked, true);
+    if (lost) { show(`${lost}; trying again now`); box().dataset.state = "busy"; }      // until a stream runs
     if (announce) S.announce = announce;
     activity();
   }
@@ -48,6 +68,7 @@ const Presence = (() => {
   function release(why) {          // close the stream and keep it closed: its place goes to someone else
     held = why; refused = null;
     clearTimeout(hiddenTimer); clearTimeout(retryTimer);
+    adrift(); S.closed = true;
     if (sock) { sock.onclose = null; sock.onmessage = null; sock.close(); sock = null; }
     if (why === "away") {
       setStatus("paused: away");
@@ -87,9 +108,9 @@ const Presence = (() => {
   }
 
   function countdown(cap, left) {
-    const n = cap != null ? `All ${cap} places are in use` : (refused.message || "Every place is in use");
+    const n = refused.own ? refused.message : cap === 1 ? "The one place is in use" : cap != null ? `All ${cap} places are in use` : (refused.message || "Every place is in use");
     show(`${n}; retrying in ${left} s`);
-    setStatus("waiting for a place");
+    setStatus(refused.lost ? "not connected" : "waiting for a place");
     if (left <= 0) {
       if (document.hidden) { refused = null; held = "hidden"; show(""); return; }   // retried once shown
       return reopen(null);
@@ -112,21 +133,34 @@ const Presence = (() => {
       if (S.announce) { S.announce = null; resumed(); }
       if (document.hidden) hidden();
     },
-    closed() {                                // true: the page itself handles this close (a refusal)
+    closed(lost) {                            // true: the page itself handles this close (a refusal, or ``lost``: what to say)
+      if (!refused && lost) refused = { message: lost, lost: true };
       if (!refused) { tries = 0; return false; }
-      const wait = RETRY_S[Math.min(tries, RETRY_S.length - 1)];
+      document.body.classList.toggle("adrift", !!refused.lost);          // what is shown is from before
+      const wait = refused.lost ? LOST_S[Math.min(tries, LOST_S.length - 1)] : refused.max_visitors == null ? 2 : RETRY_S[Math.min(tries, RETRY_S.length - 1)];   // its own last page: soon
       tries += 1;
       clearTimeout(retryTimer);
       countdown(refused.max_visitors, wait);
       return true;
     },
+    replaced() {                              // the same visitor opened newer streams, and this one gave its place
+      release("away");
+      setStatus("paused: open in another tab");
+      show("This demo was opened again in another tab.", { label: "Resume here", run: () => reopen("resumed") });
+    },
     expired() {
+      S.unsent.clear();
       held = "expired"; refused = null; tries = 0;
       clearTimeout(hiddenTimer); clearTimeout(awayTimer); clearTimeout(retryTimer);
       setStatus("session expired");
       show("This live session reached its time limit.", { label: "Start a new session", run: () => reopen(null) });
     },
     held: () => held,
+    running() { tries = 0; document.body.classList.remove("adrift"); if (box().dataset.state === "busy") show(""); },
+    say(text) {                               // a note that stays until the next stream or change ("": it goes)
+      if (!text && box().dataset.state !== "note") return;
+      clearTimeout(noteTimer); show(text);
+    },
     paused: () => (userPaused() ? "paused" : hidePaused ? "paused: tab hidden" : null),   // the status word
   };
 })();

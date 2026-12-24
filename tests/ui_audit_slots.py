@@ -24,7 +24,7 @@ SENT = ("(() => { const o = WebSocket.prototype.send; window.__sent = [];"
 STATE = ("(() => { const p = document.querySelector('#presence') || {hidden: true, dataset: {}};"
          " return [document.querySelector('#status').textContent, sock ? sock.readyState : null,"
          " p.hidden ? '' : p.textContent, p.dataset.state || '']; })()")
-LIVE = "(document.querySelector('#status').textContent.startsWith('live') && sock && sock.readyState === 1)"
+LIVE = "(/^(live|computed)/.test(document.querySelector('#status').textContent) && sock && sock.readyState === 1)"
 
 
 def _live(E, t=45):

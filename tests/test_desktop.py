@@ -11,6 +11,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -43,3 +45,15 @@ def test_a_bad_chain_stops_with_one_line_and_no_traceback(tmp_path):
                             "--chain", str(path)], cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
         assert r.returncode == 2 and not r.stdout, (path, r)
         assert "Traceback" not in r.stderr and f"--chain: {path}: {says}" in r.stderr, r.stderr
+
+
+@pytest.mark.skipif(not (REPO / "data/rtl_gallery.json").is_file(), reason="the recorded data is in the published repository only")
+def test_the_recorded_rtl_and_board_runs_are_offered(tmp_path):
+    p = subprocess.Popen([sys.executable, "-m", "radiolab.desktop", "--data", "data", "--no-browser"], cwd=REPO,
+                         env={**os.environ, "RADIOLAB_REF_RX": "none", "HOME": str(tmp_path)}, stdout=subprocess.PIPE, text=True)
+    try:
+        info = json.loads(p.stdout.readline())
+        assert info["gallery"] is True and info["board"] is True
+    finally:
+        p.kill()
+        p.wait(30)

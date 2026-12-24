@@ -1,7 +1,7 @@
 {
  "schema": "radiolab.chain/1",
  "title": "Multipath + CFO",
- "description": "The channel split: 300 ns RMS delay spread and a 200 kHz carrier offset at 25 dB SNR; the receiver's equaliser and CFO correction keep every packet.",
+ "description": "The channel split: 300 ns RMS delay spread and a 200 kHz carrier offset at 25 dB SNR; the receiver's equaliser and CFO correction keep nearly all packets.",
  "order": 1,
  "digest": "dbbfbcb8748dfe7f75c0fc721600c582c64d040c66336ba197a188f9b7b6d594",
  "blocks": [

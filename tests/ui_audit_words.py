@@ -66,7 +66,7 @@ CAPS = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w-])|(?<![\w-])[
 # real acronyms a visitor is given: the ones no header text spells out, and the ones the code also names a constant
 # (FCS, MCS) that a header-derived word could not vouch for; never a header key
 # acronyms a visitor is given that no header text spells out (a header word covers the rest); never a code name
-ACRONYMS = {"RTL", "LSB", "MSB", "ASCII", "HTTPS", "JPEG", "MATLAB", "FPGA", "CRC", "FCS", "MAC", "PHY", "MCS", "SNAP",
+ACRONYMS = {"RTL", "LSB", "MSB", "ASCII", "HTTPS", "JPEG", "MATLAB", "FPGA", "CRC", "FCS", "MAC", "PHY", "MCS", "FFT", "SNAP",
             "EDCA", "DCF", "PRBS", "QAM", "TID", "AIFSN", "BSSID"}
 
 
@@ -199,11 +199,11 @@ def collect(E, h: dict | None = None, code: bool = False, attrs: bool = False) -
             continue
         E(f"setKnob({json.dumps(back[0])}, 'backend', {json.dumps(be)})")
         _until(E, f"String((S.knobs[{json.dumps(back[0])}] || []).find((k) => k.name === 'backend')?.value) === {json.dumps(be)}"
-                  " && document.querySelector('#status').textContent.startsWith('live')", 180); time.sleep(5)
+                  " && /^(live|computed)/.test(document.querySelector('#status').textContent)", 180); time.sleep(5)
         texts += seen()
     if back and len(back[2]) > 1:
         E(f"setKnob({json.dumps(back[0])}, 'backend', {json.dumps(back[1])})")
-        _until(E, "document.querySelector('#status').textContent.startsWith('live')", 180); time.sleep(3)
+        _until(E, "/^(live|computed)/.test(document.querySelector('#status').textContent)", 180); time.sleep(3)
     for b in E("[...document.querySelectorAll('#graphview .node .edit-toggle')].map((o) => o.closest('.node').dataset.block)") or []:
         E(f"document.querySelector('#graphview .node[data-block=\"{b}\"] .edit-toggle').click()")
         if _until(E, f"!document.querySelector('#ge-pop').hidden && document.querySelector('#ge-pop').dataset.block === {json.dumps(b)}", 10):
@@ -270,7 +270,7 @@ if __name__ == "__main__":
             c = _Cdp(next(t for t in json.load(r) if t["type"] == "page")["webSocketDebuggerUrl"])
         for _ in range(240):
             time.sleep(0.5)
-            if (c.eval("document.querySelector('#status').textContent") or "").startswith("live"):
+            if (c.eval("document.querySelector('#status').textContent") or "").startswith(("live", "computed")):
                 break
         time.sleep(4)
 

@@ -1,7 +1,7 @@
 {
  "schema": "radiolab.chain/1",
  "title": "IQ imbalance",
- "description": "A receiver I/Q mismatch of 2 dB gain and 8 degrees phase after the channel (image rejection 17 dB): the constellation smears, every packet decodes.",
+ "description": "A receiver I/Q mismatch of 2 dB gain and 8 degrees phase after the channel (image rejection 17 dB): the constellation smears, and nearly all packets decode.",
  "order": 2,
  "digest": "42a61c670a7212ce9d44d86c9159b4270191f3f903033a189f73f977c53ac3fe",
  "blocks": [

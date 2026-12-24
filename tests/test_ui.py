@@ -159,7 +159,7 @@ def test_ui_in_headless_chrome(url, tmp_path):
         while cdp.eval("document.querySelectorAll('#grid .cell').length") != 10 and time.monotonic() < deadline:
             time.sleep(0.2)
         assert cdp.eval("document.querySelectorAll('#grid .cell').length") == 10
-        assert cdp.eval("[...document.querySelectorAll('.panel .basis')].map(e => e.textContent)") == ["model"] * 5
+        assert cdp.eval("[...document.querySelectorAll('.panel .basis')].map(e => e.textContent)") == ["software model"] * 5
         assert cdp.eval("[...document.querySelectorAll('#backend option')].map(e => e.value)") == ["math", "rtl"]
         assert cdp.eval("[innerWidth, document.documentElement.scrollWidth]") == [WIDTH, WIDTH]
         assert cdp.eval("document.querySelectorAll('#graphview .node canvas.mini').length") == 3  # the graph

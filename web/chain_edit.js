@@ -39,7 +39,9 @@ const ChainEdit = (() => {
 
   async function call(path, body) {
     const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-    const r = await fetch(api(path), { cache: "no-store", ...init });
+    let r;
+    try { r = await fetch(api(path), { cache: "no-store", ...init }); }
+    catch (e) { return [0, { offline: true, message: "no answer from the server: try it again once the page is connected" }]; }
     let j;
     try { j = await r.json(); } catch (e) { j = { message: `${path}: HTTP ${r.status}` }; }
     return [r.status, j];
@@ -350,7 +352,7 @@ const ChainEdit = (() => {
 
   async function apply() {
     faultList([]); msg("applying: the server runs the chain ...");
-    const [st, r] = await call("api/chain", chain);
+    const [st, r] = await asking(() => call("api/chain", chain));
     lastApply = r;
     if (st === 200 && r.state === "ready") return ran(r, chain, null);
     faultList(r.faults);
@@ -363,13 +365,14 @@ const ChainEdit = (() => {
     running = clone(c); chain = clone(c); pending = false; preset = name;
     close();
     Graph.relayout();
+    giveUp();
     connect(names.includes(be) ? be : null);   // a new session: the stream reopens, as for a backend switch
     note(r.message);
     return r;
   }
 
   async function applyPreset(name) {   // a vetted preset by name (the server's own file): it runs as Apply runs a chain
-    const [st, r] = await call("api/chain/preset", { name });
+    const [st, r] = await asking(() => call("api/chain/preset", { name }));
     lastApply = r;
     if (st === 200 && r.state === "ready" && r.chain) {   // a preset runs on the backend its vetted digest is of
       if (r.backend && [...$("#backend").options].some((o) => o.value === r.backend)) $("#backend").value = r.backend;
@@ -379,6 +382,7 @@ const ChainEdit = (() => {
       const names = r.backends || [];        // values run on a new session, so the stream reopens as for a backend switch
       if (r.backend && [...$("#backend").options].some((o) => o.value === r.backend)) $("#backend").value = r.backend;
       preset = r.preset || null;
+      giveUp();
       connect(names.includes($("#backend").value) ? $("#backend").value : null);
       return r;
     }

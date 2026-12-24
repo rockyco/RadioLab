@@ -5,7 +5,7 @@ receiver is listed in the Backend list with its reason as the tooltip, and picki
 (the inspector's message in the error style; the status line says "refused" until the next packet), as the other
 refusals do, while the stream stays on the backend it runs. The recorded board run, played to its end (at 16x), stops
 there: the page says it ended and offers the live backends and a replay by button, and the stream stays on board (it
-neither loops silently nor drops to another backend); a button goes live. ``E`` evaluates JavaScript in the page,
+neither loops silently nor drops to another backend); a button switches. ``E`` evaluates JavaScript in the page,
 ``ok`` records a check."""
 import time
 
@@ -58,7 +58,7 @@ def replay_end(E, ok, tier):
        and got[3:] == ["board", "board"], str(got)[:200])
     E("document.querySelector('#replay-end button[data-backend=\"math\"]').click()")
     live = _until(E, "S.header && S.header.backend === 'math' && document.querySelector('#replay-end').hidden", 120)
-    ok("[replay] go live: math switches the stream to math", live, str(E(END))[:160])
+    ok("[replay] switch to math switches the stream to math", live, str(E(END))[:160])
     E("(() => { const s = document.querySelector('#speed'); s.value = '1'; s.dispatchEvent(new Event('change')); })()")
 
 

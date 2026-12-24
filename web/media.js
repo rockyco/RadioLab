@@ -92,17 +92,18 @@ const Media = (() => {
   // (``prev``) and draws the incoming frame's cells under it; never a grey panel while a good picture exists. ``arrived`` the cells placed so far (the first ones).
   const whole = (v) => !v.fragments || v.fragments.every((s) => s === "ok");
   const arrived = (v) => (v.fragments ? Math.min(v.arrived ?? v.fragments.length, v.fragments.length) : 0);
-  const lostOf = (v) => (v.fragments || []).slice(0, arrived(v)).filter((s) => s !== "ok").length;
+  const lostOf = (v) => (v.fragments || []).slice(0, arrived(v)).filter((s) => s !== "ok" && s !== "held").length;
+  const heldOf = (v) => (v.fragments || []).slice(0, arrived(v)).filter((s) => s === "held").length;   // here, its MSDU not whole yet
   function follow(prev, next) {
-    if (!prev) return next;     // a frame as sent keeps the last one too, for the moment its own decode takes
-    const keep = whole(prev) && prev._bmp !== "undecodable" ? prev : prev.prev;
+    if (!prev || prev.pending) return next;     // a frame as sent keeps the last one too, for the moment its own decode takes
+    const keep = (whole(prev) || prev.drawable) && prev._bmp !== "undecodable" ? prev : prev.prev;
     if (keep && keep._bmp instanceof ImageBitmap) keep.prev = null;   // a decoded picture needs nothing behind it
     next.prev = keep || null;
     return next;
   }
   function picture(v, redraw, key) {    // the frame drawn for v: v itself when whole and decoded, else the kept one
     for (let o = v, depth = 0; o && depth < 4; o = o.prev, depth++) {
-      if (o.fragments && !whole(o)) continue;
+      if (o.fragments && !whole(o) && !o.drawable) continue;   // drawable: the server drew what arrived, grey where it is missing
       const b = bitmap(o, redraw, key);
       if (b instanceof ImageBitmap) return o;
     }
@@ -111,10 +112,10 @@ const Media = (() => {
 
   // The frame's fragments as a strip of cells under the picture: ``cut`` their byte lengths (a cell's width its
   // bytes, labelled sequence/fragment number (``seqs``, ``frags``) when it fits), ``fragments`` each one's state: "ok"
-  // arrived (green), "lost" (grey, filled with 0x80), not yet in (pale); a cut without states is the frame as sent
+  // arrived (green), "held" arrived and waiting for the rest of its MSDU (light green), "lost" (grey, filled with 0x80), not yet in (pale); a cut without states is the frame as sent
   // (blue). The canvas records the cell, lost and pending counts (data-cells, data-lost, data-wait), the frame drawn
   // and what it is (data-shows: "frame" this one, "kept" the last whole one, "lost" no picture) for the page audit.
-  const FILL = { ok: "#2ca02c", lost: "#888", sent: "#1f77b4", wait: "#d4d4d4" };
+  const FILL = { ok: "#2ca02c", held: "#a5d6a7", lost: "#888", sent: "#1f77b4", wait: "#d4d4d4" };
   function strip(ctx, v, W, H, h) {
     const n = (v.cut || v.fragments).length, w = v.cut || v.fragments.map(() => 1), got = arrived(v);
     const total = w.reduce((a, b) => a + b, 0) || 1;
@@ -127,7 +128,7 @@ const Media = (() => {
       if (h >= 12) {
         const label = v.seqs ? `${v.seqs[i]}/${v.frags[i]}` : `${i}`;
         const fit = [label, `${i}`].find((t) => ctx.measureText(t).width + 4 <= cw);
-        if (fit) { ctx.fillStyle = s === "wait" ? "#555" : "#fff"; ctx.fillText(fit, x + cw / 2, H - h / 2); }
+        if (fit) { ctx.fillStyle = s === "wait" || s === "held" ? "#333" : "#fff"; ctx.fillText(fit, x + cw / 2, H - h / 2); }
       }
       x += cw;
     }
@@ -139,6 +140,13 @@ const Media = (() => {
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     const ctx = canvas.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     if (!v) return;
+    if (v.pending) {      // the settings changed (app.js renew): the old picture is gone, the new run's is on its way
+      ctx.fillStyle = "#888"; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fff"; ctx.font = "9px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ["settings changed:", "receiving a new picture"].forEach((s, i) => ctx.fillText(s, W / 2, H / 2 + (i - 0.5) * 13, W - 8));
+      Object.assign(canvas.dataset, { cells: 0, lost: 0, wait: 0, frame: "", shows: "pending" });
+      return;
+    }
     const cells = v.cut || v.fragments, strip_h = cells ? (H >= 120 ? 14 : 6) : 0, pic = picture(v, redraw, canvas);
     v._shown = pic;
     let shows = pic === v ? "frame" : pic ? "kept" : "";
@@ -151,8 +159,8 @@ const Media = (() => {
       ctx.fillStyle = "#888"; ctx.fillRect(0, 0, W, H - strip_h);
       ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const n = v.fragments ? v.fragments.length : 0, j = arrived(v);
-      const said = v.fragments && j < n ? [`rebuilding frame ${v.frame + 1}:`, `${j} of ${n} fragments in`]
-        : ["frame lost:", lostOf(v) ? `${lostOf(v)} of ${n} fragments lost` : "the JPEG does not decode"];
+      const said = v.fragments && j < n ? [Words.say(`rebuilding frame ${v.frame + 1}:`), Words.say(`${j - lostOf(v)} of ${n} fragments in`)]
+        : [Words.say("frame lost:"), lostOf(v) ? Words.say(`${lostOf(v)} of ${n} fragments lost`) : "the JPEG does not decode"];
       // the whole sentence where it fits, else two lines (a node's mini-plot is ~140 px wide)
       const say = [said.join(" ")], mid = (H - strip_h) / 2;
       if (ctx.measureText(say[0]).width > W - 8) say.splice(0, 1, ...said);
@@ -167,15 +175,19 @@ const Media = (() => {
   // The caption: "Frame k of N · run r" (k from 1; the run the page's session counter), then what this frame is: as
   // sent, or for a received frame how far its rebuild got and which picture is on screen; then the server's ``say``.
   function caption(v) {
+    if (v.pending) return "The settings changed: the old picture is cleared, a new one is being received.";
     const head = `Frame ${v.frame + 1} of ${v.frames || 1}${v.run ? ` · run ${v.run}` : ""}`;
-    if (!v.fragments) return `${v.label ? `${v.label}. ` : ""}${head}: ${v.say || ""}`;   // a passthrough's label
+    if (!v.fragments) return Words.say(`${v.label ? `${v.label}. ` : ""}${head}: ${v.say || ""}`);   // a passthrough's label
     const n = v.fragments.length, j = arrived(v), lost = lostOf(v), pic = v._shown;
-    const state = j < n ? `rebuilding frame ${v.frame + 1}: ${j} of ${n} fragments` + (lost ? `, ${lost} lost` : "")
+    const state = j < n ? `rebuilding frame ${v.frame + 1}: ${j - lost} of ${n} fragments in` + (heldOf(v) ? `, ${heldOf(v)} of them held until their MSDU is whole` : "") + (lost ? `, ${lost} lost` : "")
       : lost ? `ended with ${lost} of ${n} fragments lost` : `all ${n} fragments in`;
-    const on = pic && pic !== v ? `; the picture is frame ${pic.frame + 1} of run ${pic.run}, the last that arrived whole`
+    // (an earlier message of this same frame on screen, while the newest decodes, is still this frame)
+    const kept = pic && pic !== v && !(pic.frame === v.frame && pic.run === v.run);
+    const on = kept ? `; the picture is frame ${pic.frame + 1} of run ${pic.run}, the last that arrived whole`
       : !pic && j === n && lost ? "; no frame has arrived whole yet" : "";
     // a reproduction's label first (check (a), reproduces {of: X}): "equals X (decoded)", or the difference flagged
-    return `${v.label ? `${v.label}. ` : ""}${head}: ${state}${on}. The frame ${v.say || ""}`;
+    // (one still being rebuilt is no reproduction yet: nothing to compare)
+    return Words.say(`${v.label && j === n ? `${v.label}. ` : ""}${head}: ${state}${on}. The frame ${v.say || ""}`);
   }
 
   return { encode, draw: Plots.keep(draw), caption, follow, grab, preview, isLive, setLive, received };

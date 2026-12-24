@@ -89,7 +89,7 @@ function spectrumSeries(v) {
 function averageNote() {   // how the trace is averaged, in MATLAB's terms
   const n = knob("averaging") || 1;
   if ((knob("average") || "running") === "exponential") return `exponential average, forgetting factor ${knob("forgetting")}`;
-  return n > 1 ? `running average of ${n} packets` : "one packet, not averaged";
+  return Words.say(n > 1 ? `running average of ${n} packets` : "one packet, not averaged");
 }
 
 function freqLabels(block) {   // the frequency axis, labelled from its visible part (plots.js xTicks)
@@ -128,6 +128,8 @@ const plot = Plots.keep(function plot(canvas, block, view, mini) {   // kept: dr
     else Plots.fit(canvas);
   } else if (view === "waterfall") {
     Plots.waterfall(canvas, v || [], Math.min((v || []).length || 1, knob("depth") || 96), true, zv);   // rolls up
+  } else if (CHARTS.includes(view)) {
+    Plots.chart(canvas, v, opt);
   } else if (view === "persistence") {
     Plots.persistence(canvas, v, freqLabels(block), opt);
   } else if (view === "constellation") {
@@ -263,7 +265,7 @@ function miniEstimates(canvas, v) {
     const verdict = Array.isArray(v.rows) ? Plots.verdictOf(r) : "";
     // a row that says its verdict in its own words leads with the verdict word, "pass (reason)", or ends with it,
     // "(pass)": the glance says that word and colours the stripe by it, so one word is one colour (review 2 of
-    // wlansync, F5: RTL-vs-model rows said "pass" on grey beside the truth rows' "pass" on green)
+    // the sync demo, F5: RTL-vs-model rows said "pass" on grey beside the truth rows' "pass" on green)
     const ownText = typeof (r.words || {}).verdict === "string" ? r.words.verdict : "";
     const own = /^(pass|fail) \(/.exec(ownText) || /\((\w+)\)$/.exec(ownText);
     const said = own ? own[1] : Plots.verdictText({ ...r, why: "" }, verdict).replace(/ \(.*\)$/, "");
@@ -303,7 +305,7 @@ function miniEstimates(canvas, v) {
 // the packet's whole length, a board run's tx bytes), never that the packet carries only what is drawn.
 function rasterCaption(v) {
   const part = v.of > v.n_bytes ? `the first ${v.n_bytes} of its ${v.of} octets` : `${v.n_bytes} octets`;
-  return `Packet ${v.packet}: ${part} of the source, a cell per octet, ${v.shape[1]} a row, shaded by value ` +
+  return `${Words.say("Packet")} ${v.packet}: ${part} of the source, a cell per octet, ${v.shape[1]} a row, shaded by value ` +
     "(dark 0x00, yellow 0xFF).";
 }
 
@@ -315,8 +317,8 @@ function tileCount(v, tally) {
   const of = tally && tally.packets;
   // the run's size first, as Compare's grid states it; a pass still playing says how far it is (a looping replay
   // starts each pass again while the tiles keep the earlier passes)
-  return of == null ? `${n} packets so far: ${kinds}` : n < of ? `${of} packets in the run, ${n} played this pass: ${kinds}`
-    : `${of} packets: ${kinds}`;
+  return Words.say(of == null ? `${n} packets so far: ${kinds}` : n < of ? `${of} packets in the run, ${n} played this pass: ${kinds}`
+    : `${of} packets: ${kinds}`);
 }
 // A correlation's annotations in words (C3): the threshold, the plateau's run length and where each marker sits.
 const NORM_WORDS = { later: "Normalised by the later window's energy, so it can exceed 1 at a power edge" };
@@ -365,7 +367,7 @@ function caption(p, block, view) {
     c.textContent = [v.label, at].filter(Boolean).join(": ") + (v.note ? `; ${v.note}` : "") +
       (p.classList.contains("zoom-view") && Fine.note(block) ? `; ${Fine.note(block)}.` : "");
   } else if (view === "segments" && v) {
-    c.textContent = `Packet ${v.packet}: ` + v.rows.map((r) => `${r.label}: ` + r.spans.map((s) => `${s.name} ${s.size}${s.mark ? " (this packet)" : ""}`).join(" | ")
+    c.textContent = v.said ? v.said : `${Words.say("Packet")} ${v.packet}: ` + v.rows.map((r) => `${r.label}: ` + r.spans.map((s) => `${s.name} ${s.size}${s.mark ? Words.say(" (this packet)") : ""}`).join(" | ")
       + ` ${v.unit || ""}`).join("; ") + ".";
   } else if (view === "raster" && v) {
     c.textContent = rasterCaption(v);
@@ -374,8 +376,18 @@ function caption(p, block, view) {
     c.textContent = `${tileCount(v, S.header && S.header.tally)}; the newest ${list.length} drawn, oldest first. ` +
       `Latest: ${list[list.length - 1].label}.`;
     rateLine(p, c, v.rate);
+  } else if (CHARTS.includes(view) && v) {      // the panel's own words, what its axes are, and a legend of its named lines
+    const named = [...new Map((v.lines || []).filter((l) => l.label).map((l) => [l.label, l])).entries()];
+    const says = (((S.header || {}).panels || {})[`${block}/${view}`] || ["", ""])[1];
+    const axes = [v.y.label && `up: ${v.y.label}`, v.x.label && `across: ${v.x.label}`].filter(Boolean).join(", ");
+    c.innerHTML = htmlText([says, axes && `${axes[0].toUpperCase()}${axes.slice(1)}.`].filter(Boolean).join(" ")) + " " +
+      named.map(([k, l]) => `<span class="nowrap"><i class="key" data-c="${Plots.COLORS()[(l.tone || 0) % Plots.COLORS().length]}"${l.dash ? " data-dash" : ""}></i>${htmlText(k)}</span>`).join(" ") +
+      (Array.isArray(v.legend) ? v.legend : []).filter((k) => Array.isArray(k) && /^#[0-9a-f]{6}$/i.test(k[1]))     // the picture's own colours, in words
+        .map(([k, colour]) => ` <span class="nowrap"><i class="key" data-c="${colour}"></i>${htmlText(k)}</span>`).join("");
+    for (const i of c.querySelectorAll("i.key[data-c]")) i.style.background = "dash" in i.dataset ? `linear-gradient(90deg, ${i.dataset.c} 38%, transparent 38% 62%, ${i.dataset.c} 62%)` : i.dataset.c;
   } else if (view === "estimates" && blk(block).notes) {   // a profile's own wording, by its latest message, else none
-    c.textContent = blk(block).notes.estimates || (PANELS.estimates || [])[1] || "";
+    const own = (S.header && S.header.panels) || {};
+    c.textContent = blk(block).notes.estimates || (own[`${block}/estimates`] || PANELS.estimates || [])[1] || "";
   } else if (view === "bytes" && v) {
     const where = v.first_diff == null ? "" : `; first differing byte ${v.first_diff}`;
     c.textContent = v.rows.length > 1
@@ -393,11 +405,12 @@ function caption(p, block, view) {
       ? `The ${v.symbols || 0} equalised data tones since the settings last changed, as a 2-D histogram; yellow is most often, faint rarely, white never.`
       : v.symbols != null
         ? `The ${v.symbols} equalised data tones since the settings last changed, every one drawn; a 2-D histogram once there are more than the point view can show.`
-        : "Equalised data tones of the latest packet.";
+        : v.label || Words.say("Equalised data tones of the latest packet.");
   } else if (view === "media" && v) {
     c.textContent = Media.caption(v);
-  } else if (!v && ACCUMULATED.includes(view)) {
-    c.textContent = "Cleared: the settings changed; filling again from the new settings' first packet.";
+  } else if (!v && (ACCUMULATED.includes(view) || DRAWN.includes(view))) {
+    c.textContent = Words.say(S.cleared ? "Cleared: the settings changed; filling again from the new settings' first packet."
+      : "Waiting for the first packet of this stream.");      // a new or returned link: no setting changed
   }
 }
 
@@ -464,7 +477,8 @@ $("#play").addEventListener("click", (e) => {
 $("#speed").addEventListener("change", (e) => send({ cmd: "rate", value: Number(e.target.value) }));
 $("#backend").addEventListener("change", (e) => setKnob("rx", "backend", e.target.value));
 
-connect(null);
+// after the last script: a first message handled before inside.js was there threw (slow line, busy machine)
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => connect(null)); else connect(null);
 // the large envelope's field-exact zoom steps: every field of the model's table, the view exactly that field's samples;
 // one the message carries per sample (its ``fine`` span) or of at most Fine.CAP samples (a slice) is drawn sample by
 // sample, a longer one as its band until a deeper zoom (wheel, double-click) asks for its samples

@@ -1,6 +1,6 @@
 {
  "schema": "radiolab.chain/1",
- "title": "Clean link",
+ "title": "Default link",
  "description": "The default chain itself: 25 dB SNR, 50 ns multipath, 30 kHz CFO; every packet decodes.",
  "order": 0,
  "digest": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",

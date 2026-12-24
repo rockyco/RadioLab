@@ -9,7 +9,11 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const PANELS = {
   envelope: ["Time envelope |x|", "Fields from the receiver model's own offsets; shaded per field."],
   spectrum: ["Spectrum", "Welch power per bin, dB; centre is DC."],
-  waterfall: ["Waterfall", "Newest row at the bottom, rolling up; darker is stronger."],
+  waterfall: ["Waterfall", "Newest row at the bottom, rolling up; yellow is stronger."],
+  map: ["Map", ""],
+  plan: ["Plan", ""],
+  profile: ["Profile", ""],
+  timeline: ["Over time", ""],
   persistence: ["Persistence spectrum", "How often each power level is reached in each bin, since the settings last changed."],
   constellation: ["Constellation", "Equalised data tones."],
   correlation: ["Correlation", "L-STF autocorrelation and L-LTF cross-correlation."],
@@ -22,7 +26,8 @@ const PANELS = {
   tiles: ["Packets as received", "A tile per packet: green kept (and acknowledged), amber failed its check, red nothing decoded."],
   media: ["Image / video", "The JPEG frame as sent (Source), as the MAC cuts it into fragments, one MPDU each (MAC TX: a cell per fragment, labelled sequence/fragment number), or as reassembled from the packets that arrived (Compare, MAC RX): grey where a fragment was lost and filled with 0x80, as the webcam link does."],
 };
-const S = { blocks: {}, rows: new Map(), diffs: new Map(), sel: null, pick: null, knobs: {}, viewKnobs: [], spec: {} };
+const S = { blocks: {}, rows: new Map(), diffs: new Map(), sel: null, pick: null, knobs: {}, viewKnobs: [], spec: {},
+  unanswered: 0, restarting: false, renewed: new Set(), before: null, old: new Set(), asking: false, streaming: false, closed: false, sent: new Map(), unsent: new Map(), resending: null };
 let sock = null, dirty = new Set(), lastEdges = 0;
 // A random id per tab: a public server keeps each visitor's own session under it (a private one ignores it).
 const VISITOR = (() => {
@@ -37,10 +42,32 @@ const knob = (name) => (S.viewKnobs.find((k) => k.name === name) || {}).value;
 
 function reset(keepSel) {
   S.blocks = {}; S.rows = new Map(); S.diffs = new Map(); S.pick = null;
+  Object.assign(S, { unanswered: 0, restarting: false, holdAccumulated: false, renewed: new Set(), before: null, old: new Set(), asking: false, cleared: false });
   for (const k in rolls) delete rolls[k];   // rows still queued belong to the old stream
-  if (!keepSel) { S.sel = null; $("#panels").replaceChildren(); }
+  if (!keepSel) {   // the emptied page keeps its height until the visitor's next pick: a shorter page would jump
+    document.body.style.minHeight = document.body.offsetHeight + "px"; document.documentElement.style.overflowAnchor = "none";
+    S.sel = null; $("#panels").replaceChildren();
+    keepPlace();
+  }
   document.querySelectorAll(".badges").forEach((b) => b.replaceChildren());
 }
+
+// A visitor reading below the graph keeps their place when a new stream's graph is taller or shorter: for PLACE_S the page
+// moves by as much as the block's heading did. Never a page at its top; a scroll, a pick, a key or a press ends it.
+const PLACE_S = 5;
+let place = null, placed = 0;      // the heading's height on the page while it is followed
+const headingAt = () => $(".insp-head").getBoundingClientRect().top + window.scrollY;
+function keepPlace() {
+  place = window.scrollY > 0 && headingAt() - window.scrollY < window.innerHeight / 2 ? headingAt() : null;
+  clearTimeout(placed); placed = setTimeout(() => { place = null; }, PLACE_S * 1000);
+}
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { place = null; }, { capture: true, passive: true });
+if (typeof ResizeObserver === "function") new ResizeObserver(() => {
+  if (place == null || !window.scrollY) return;
+  const at = headingAt(), by = at - place;
+  place = at;
+  if (by) window.scrollBy({ top: by, behavior: "instant" });
+}).observe($("section.graph"));
 
 function decode(buf) {
   const n = new DataView(buf).getUint32(0, true);
@@ -53,11 +80,16 @@ function decode(buf) {
   return [header, body];
 }
 
-function connect(backend) {
+// ``kept``: a stream reopened by the page (a lost link, a return) leaves what it shows until the new one speaks.
+function connect(backend, kept = false) {
   if (sock) { sock.onclose = null; sock.onmessage = null; sock.close(); }
-  $("#replay-end").hidden = true; note("");   // a new stream: the last one's messages (a refusal) are done
-  reset(false);
-  S.epoch = NaN;                              // a new connection counts its runs from 1
+  const fresh = () => { kept = false; S.back = S.sel || S.back; reset(false); S.epoch = NaN; };   // (a try that found no stream chose none) the block a visitor reads stays open over a preset or backend change, where the new run has it
+  $("#replay-end").hidden = true; S.refused = null;
+  if (!kept || S.unsent.size) waits();        // a new stream: the last one's messages (a refusal) are done; a reopen leaves
+                                              // them where they are: a line that goes moves what is read
+  adrift();
+  if (!kept) fresh();                         // a new connection counts its runs from 1
+  S.closed = false; Presence.say("");
   S.asked = backend;                          // what the page reopens when it resumes (presence.js)
   const q = new URLSearchParams();
   q.set("rate", new URLSearchParams(location.search).get("rate") || $("#speed").value);
@@ -69,25 +101,111 @@ function connect(backend) {
   sock = new WebSocket(scheme + location.host + base + "ws?" + q);
   sock.binaryType = "arraybuffer";
   let opened = false;
+  heard(); queued = 0;
   sock.onopen = () => { opened = true; setStatus("connected"); Presence.opened(); };
   sock.onclose = (event) => {
+    adrift();
+    S.closed = true;
     if (event.code === 4001) return Presence.expired();
-    if (!Presence.closed()) setStatus(opened ? "stream ended" : "could not connect: the demo may be at its visitor limit, try again shortly");
+    if (event.code === 4002) return Presence.replaced();
+    const busy = opened && !event.silent && ChainPresets.busy();       // a preset being run reopens the stream itself
+    if (!Presence.closed(busy || event.code === 1000 ? null : opened ? "The connection was lost" : "Could not connect"))
+      setStatus(busy ? "computing the new run" : "stream ended");
   };
-  sock.onmessage = (e) => { if (typeof e.data !== "string") handle(...decode(e.data)); };
+  sock.onmessage = (e) => { heard(); if (typeof e.data === "string") return; const m = decode(e.data); const first = kept && m[0].view === "session";
+    if (first) fresh();
+    handle(...m);
+    if (first && S.sel == null && S.spec[S.back]) select(S.back);      // its panels at once, also while a run is still computed
+  };
+}
+
+// A link that dies without closing (a phone that changes networks) says nothing at all: after QUIET_S without a message
+// the page asks, the server's reader answers at once even while a run is computed, and one that does not is a lost connection.
+const QUIET_S = 10, OPEN_S = 20;
+let last = 0, asked = 0, queued = 0;
+function heard() { last = performance.now(); asked = 0; }
+function ask() { if (!asked && sock && sock.readyState === WebSocket.OPEN) { asked = performance.now(); sock.send('{"cmd": "alive"}'); } }
+function watch() {
+  if (!sock || document.hidden || sock.readyState > WebSocket.OPEN) return;
+  const now = performance.now(), waits = (sock.readyState === WebSocket.OPEN ? asked && now - asked > QUIET_S * 1000 : now - last > OPEN_S * 1000);
+  const left = queued;
+  queued = sock.bufferedAmount;
+  if (queued < left) return heard();            // an upload still going out
+  if (waits) {
+    const end = sock.onclose;
+    sock.onclose = null; sock.onmessage = null; sock.close();
+    return end && end({ code: 1006, silent: true });
+  }
+  if (now - last > QUIET_S * 1000) ask();
+}
+setInterval(watch, 1000);
+window.addEventListener("online", ask);
+if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener("change", ask);
+
+// The stream is gone: a setting it had not answered yet stops with it on the server, so it is set again on the next one.
+function adrift() {
+  S.streaming = false;
+  if (S.unanswered) for (const [k, v] of S.sent) if (!S.unsent.has(k)) S.unsent.set(k, v);
+  S.sent.clear(); S.resending = null;
+}
+// The heading says so while one waits, over every try too.
+function waits() {
+  const last = [...S.unsent.values()].pop();
+  note(last ? `${Words.block(last[0])}: ${Words.knob(last[0], last[1])} is sent as soon as the page is connected` : "");
+}
+// A reload keeps them too, for a while: the page that comes back sets them (its tab alone, and once).
+const KEPT_S = 600, KEPT = "radiolab-unsent:" + location.pathname;
+window.addEventListener("pagehide", () => {
+  adrift();
+  if (S.unsent.size) try { sessionStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), sets: [...S.unsent] })); } catch (e) { /* too large to keep: an upload */ }
+});
+function keptOver() {
+  const kept = sessionStorage.getItem(KEPT);
+  sessionStorage.removeItem(KEPT);
+  const { at, sets } = kept ? JSON.parse(kept) : { at: 0, sets: [] };
+  if (Date.now() - at < KEPT_S * 1000) for (const [k, v] of sets) S.unsent.set(k, v);
+}
+keptOver();
+// A chain or preset just run stands, not a setting made before it: one still waiting is given up, and named.
+function giveUp() {
+  adrift();                  // one sent and not answered yet is given up as well
+  const left = [...S.unsent.values()].map(([b, p]) => `${Words.block(b)}: ${Words.knob(b, p)}`);
+  S.sent.clear(); S.unsent.clear(); S.resending = null;
+  S.gaveUp = left.length ? `not set, the settings just picked stand: ${left.join(", ")}` : null;
+}
+// One at a time, each when the last is answered; one the server puts off (its limit of changes in a while) goes again later.
+const LATER_S = 3;
+function resend() {
+  if (!S.streaming || S.resending) return;
+  for (const [key, [b, p, v]] of S.unsent) {
+    S.unsent.delete(key);
+    if (!(b === "views" ? S.viewKnobs : S.knobs[b] || []).some((k) => k.name === p)) continue;
+    setKnob(b, p, v);
+    S.resending = [b, p, v];
+    return;
+  }
+}
+function resent(h) {      // the answer to it: true where it is put off
+  const [b, p] = S.resending || [];
+  if (!S.resending || (h.param != null && (h.block !== b || h.param !== p))) return false;
+  if (h.later && !S.unsent.has(`${b}/${p}`)) S.unsent.set(`${b}/${p}`, S.resending);
+  S.resending = null;
+  setTimeout(resend, h.later ? LATER_S * 1000 : 0);
+  return !!h.later;
 }
 
 function send(cmd) { if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(cmd)); }
 function setStatus(text) { $("#status").textContent = text; }
-// The status word: the backend's own basis as its session header states it ("live" or "replay": a recorded run is
-// never "live"), "paused" while the visitor or a hidden tab holds the stream; the last packet beside it.
+// The status word: the backend's own basis as its session header states it ("live": a board session as it runs;
+// "computed": a run computed first, then played; "replay": a recording), with what made it when the profile says so
+// (``stream_of``: the model, the RTL), "paused" while the visitor or a hidden tab holds the stream; the last packet beside it.
 function streamStatus() {
-  const word = Presence.paused() || (S.header && S.header.stream) || "connected";
+  const word = Presence.paused() || (S.header && S.header.stream && S.header.stream + (S.header.stream_of ? ` (${S.header.stream_of})` : "")) || "connected";
   // the run count (the stream loops its run: a run of one packet otherwise reads "packet 0" for ever)
   const run = S.run > 1 ? `, run ${S.run}` : "";
-  return S.lastPacket != null ? `${word}, packet ${S.lastPacket}${run}` : word;
+  return S.lastPacket != null ? `${word}, ${Words.unit()} ${S.lastPacket}${run}` : word;
 }
-function showStream() { setStatus(streamStatus()); }
+function showStream() { if (!S.closed) setStatus(S.asking ? "processing: computing the new run" : streamStatus()); }
 function note(text, err) { const m = $("#insp-msg"); m.textContent = text || ""; m.classList.toggle("err", !!err); }
 
 function onSession(h) {
@@ -96,25 +214,32 @@ function onSession(h) {
   const same = S.header && S.header.backend === h.backend && S.epoch === h.views_epoch;
   S.run = same ? (S.run || 1) + 1 : 1; S.epoch = h.views_epoch;
   // which run's header the page shows: a backend switch is done when a newer header names that backend
-  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, tally: h.tally,
+  const worded = (S.header || {}).panels;
+  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, stream_of: h.stream_of, tally: h.tally, unit: h.unit, moved: h.settings_moved, panels: h.panels, note_knobs: h.note_knobs,
     packet_s: h.packet_s || (S.header && S.header.packet_s),   // the packet interval at Speed 1x
     inside_refresh_s: h.inside_refresh_s };                    // the profile's stage re-fetch interval, if declared
+  if (typeof ChainPresets !== "undefined") ChainPresets.sync();     // the menu names a preset only while its settings run
   S.lastPacket = null;
+  if (h.speed && !S.sped) {      // the profile's own playing speed, until the visitor (or the address) names one
+    S.sped = true;
+    if (!new URLSearchParams(location.search).get("rate")) { $("#speed").value = String(h.speed); send({ cmd: "rate", value: h.speed }); }
+  }
   const backends = h.backends || {};
   const names = Array.isArray(backends) ? backends : Object.keys(backends);
   const sel = $("#backend");
   // a backend this server refuses is listed too, with its reason: picking it says why (setKnob), as other refusals do
   S.refusedBackends = h.refused_backends || {};
   // the menu lists only what runs here: a backend this host refuses is not offered (a set of it still gets its sentence)
-  sel.replaceChildren(...names.map((n) => new Option(n, n)));
+  sel.replaceChildren(...names.map((n) => new Option((!Array.isArray(backends) && backends[n] && backends[n].title) || n, n)));   // the profile's words for it, else its name
   sel.value = names.includes(h.backend) ? h.backend : names[0] || "";
   sel.disabled = names.length < 2;
+  if (h.backend_title) sel.title = h.backend_title;
   // how fast each backend computed its last run (not the stream rate on the edges, which the Speed sets)
   // only what was measured: the header carries the current backend's run (a replayed board run computes nothing here)
   const rates = names.flatMap((n) => {
     const r = Array.isArray(backends) ? null : backends[n] && backends[n].packets_per_s;
     const timed = !Array.isArray(backends) && backends[n] && backends[n].timed;   // what the rate measured, if not the run
-    return r == null ? [] : [`${n} ${Plots.sig(r, 3, "packets/s")}` + (timed ? ` (${timed})` : "")];
+    return r == null ? [] : [`${n} ${Words.say(Plots.sig(r, 3, "packets/s"))}` + (timed ? ` (${timed})` : "")];
   });
   const speed = rates.length ? "Compute speed: " + rates.join(", ") : h.backend === "board" ? (h.board && h.board.note) || "Board: a recorded run, replayed" : "";
   $("#throughput").textContent = speed;
@@ -125,27 +250,44 @@ function onSession(h) {
     : /FPGA build/.test(h.label) ? "The FPGA build (the bitstream) the run was recorded on."
     : "The run shown: a board label names the FPGA build (the bitstream) the run was recorded on.";
   const perS = S.header.packet_s ? ` (1x = ${Plots.sig(1 / S.header.packet_s, 3, "packets/s")})` : "";
-  $("#throughput").title = "How fast each receiver computed its last run. The pkt/s on the edges is the stream: " +
+  $("#throughput").title = Words.say("How fast each receiver computed its last run. The pkt/s on the edges is the stream: " +
     `the packets played per second, set by Speed${perS}, and no faster than the receiver computes them: ` +
-    "a run computed slower than it plays waits for the next.";
+    "a run computed slower than it plays waits for the next.");
   // what the profile offers, as its header says: its Python (the </>), an editor on its chain, the bases it draws on
   const graph = { ...(h.graph || { blocks: [] }), source: h.source, chain_edit: h.chain_edit };
   guide(h);
   S.spec = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b]));
   S.knobs = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b.knobs || []]));
   S.viewKnobs = (h.knobs && h.knobs.views) || [];
-  Graph.busy([]);
+  waiting();
   const epoch = h.views_epoch, fresh = S.viewsEpoch != null && epoch != null && epoch !== S.viewsEpoch;
-  S.viewsEpoch = epoch; S.holdAccumulated = false;     // the next run's views, whatever came before, are its own
-  if (Graph.build(graph, select)) {   // a new structure: start the views afresh
+  S.viewsEpoch = epoch;
+  const changed = changedBlocks();      // whose settings moved since the last header (this page's change or another's)
+  if (!S.unanswered) {                  // else this header is still the old run's loop: its views stay out
+    if (S.renewed.size) Inside.renew([...S.renewed]);   // what an open block fetched while the server worked was the old run's
+    S.holdAccumulated = S.restarting = false; S.renewed.clear(); S.before = null;
+    waiting(); markOld();
+  }
+  if (Graph.build(graph, picked)) {   // a new structure: start the views afresh
     reset(true);
-    if (S.sel) select(S.sel);
+    if (S.sel) select(S.spec[S.sel] ? S.sel : h.graph.blocks[0].name);
     return;
   }
   // the same structure again (every loop of the stream, a knob change): the badges, panels and plots stay and are
   // redrawn in place as the run's views arrive, so nothing on the page changes height between runs
   nextRun();
-  if (fresh) clearAccumulated();
+  reword(worded);
+  if (fresh) {
+    clearAccumulated();
+    // where the profile names its own unit, the picture and tiles belong to one setting's run: none is carried into the next setting's, not even
+    // before the changed block (the Wi-Fi link keeps those); a panel that says a new picture is on its way keeps saying it
+    if (h.unit) for (const [name, b] of Object.entries(S.blocks)) for (const v of ["media", "tiles"]) if (v in b.views && !b.views[v].pending) { delete b.views[v]; dirty.add(name + "/" + v); }
+  }
+  if (changed.length) renew(Graph.downstream(...changed));
+  for (const [name, b] of Object.entries(S.blocks))      // the new run draws no picture here: none is on its way
+    if (b.views.media && b.views.media.pending && !((S.spec[name] || {}).views || []).includes("media")) delete b.views.media;
+  const told = $("#panels .rx-note"), now = (S.spec[S.sel] || {}).note;
+  if (told && now && told.dataset.note !== now) { told.replaceWith(notePanel(now)); fold(); }
   const k = JSON.stringify([S.knobs[S.sel], S.viewKnobs]);
   if (S.sel && k !== S.knobKey && !editing()) renderKnobs();
   // the open block's stage knobs (any block with a stage graph, not only the RX) and the nodes' tags: re-rendered when
@@ -160,13 +302,92 @@ function onSession(h) {
 // A setting sent from this page clears them at once (the new run takes the server a second or so to compute), and the
 // old run's messages still in flight are dropped until the next run's header arrives (S.holdAccumulated). A refused or
 // unchanged setting restarts nothing on the server; its next messages carry the whole accumulated view again.
+const CHARTS = ["map", "plan", "profile", "timeline"];   // views drawn by Plots.chart
 const ACCUMULATED = ["constellation", "persistence", "spectrum"];
 function clearAccumulated(hold = false) {
-  S.holdAccumulated = S.holdAccumulated || hold;
+  S.holdAccumulated = S.holdAccumulated || hold; S.cleared = true;
   for (const [name, b] of Object.entries(S.blocks)) {
     ACCUMULATED.forEach((v) => { if (v in b.views) { delete b.views[v]; dirty.add(name + "/" + v); } });
   }
   requestAnimationFrame(draw);
+}
+
+// A picture, and the tiles and bytes of the packets it came in, stay on screen from run to run of the same settings; a changed
+// setting makes them another experiment's. They go at once in the changed block and every block after it, and the panel
+// says that a new picture is being received: at settings where none ever arrives, nothing else would replace the old one.
+// The old run's messages still on their way are dropped until the server has answered every change sent (S.unanswered)
+// and the run it then starts has sent its header: the old run may loop, header and all, before the server gets there.
+// A refused change leaves the run as it was: what went comes back (S.before).
+const DRAWN = ["tiles", "bytes", ...CHARTS];      // a map, a plan or a timeline is a picture of the run too
+const RENEWED = ["media", ...DRAWN, "packets"];
+function renew(blocks, hold = false) {
+  S.cleared = true;
+  if (hold && !S.before) S.before = { views: {}, rows: S.rows, diffs: S.diffs, cells: [...($("#grid") || {}).children || []] };
+  for (const name of blocks) {
+    if (hold) S.renewed.add(name);
+    const b = S.blocks[name];
+    if (!b) continue;
+    if (hold) S.before.views[name] ||= Object.fromEntries(["media", ...DRAWN].map((v) => [v, b.views[v]]));
+    if (b.views.media) b.views.media = { pending: true };
+    DRAWN.forEach((v) => delete b.views[v]);
+    for (const v of Object.keys(b.views)) if (!(b.views[v] || {}).pending && !ACCUMULATED.includes(v)) S.old.add(name + "/" + v);   // left up: marked as the last run's
+    if (b.order.includes("packets")) {
+      S.rows = new Map(); S.diffs = new Map();
+      const grid = $("#grid");
+      if (grid) { grid.replaceChildren(); $("#detail").textContent = "Hover or tap a cell for the packet."; }
+      tally();
+    }
+    RENEWED.forEach((v) => dirty.add(name + "/" + v));
+  }
+  markOld();
+  Inside.renew(blocks, hold);
+  requestAnimationFrame(draw);
+}
+function unrenew() {
+  const was = S.before;
+  S.holdAccumulated = false; S.renewed.clear(); S.before = null; S.old.clear();
+  markOld();
+  Inside.restore();
+  if (!was) return;
+  for (const [name, views] of Object.entries(was.views)) {
+    for (const [v, old] of Object.entries(views)) if (old !== undefined) { blk(name).views[v] = old; dirty.add(name + "/" + v); }
+    if (!blk(name).order.includes("packets")) continue;
+    S.rows = was.rows; S.diffs = was.diffs; dirty.add(name + "/packets");
+    const grid = $("#grid");      // open now but not then: its rows make its cells
+    if (grid && was.cells.length) grid.replaceChildren(...was.cells); else for (const r of S.rows.values()) addCell(r);
+    tally();
+  }
+  requestAnimationFrame(draw);
+}
+// What a changed setting leaves on screen (a table, a timing plot, a level) is dimmed until the new run's own message
+// replaces it (S.old, "block/view"); so are the block's note, until the new run's header, and a node's small picture.
+function markOld() {
+  document.querySelectorAll("#panels .panel, .panel.zoom-view").forEach((p) => p.classList.toggle("old",
+    p.dataset.view ? S.old.has(p.dataset.block + "/" + p.dataset.view) : S.renewed.has(S.sel)));
+  document.querySelectorAll(".node[data-block]").forEach((n) => n.classList.toggle("old", S.old.has(n.dataset.block + "/" + miniView(n.dataset.block))));
+}
+// The nodes the server still works for: every block after a change not answered yet (one answer of two leaves the rest).
+const waiting = () => Graph.busy(S.unanswered ? [...S.renewed] : []);
+// A preset or an applied chain runs on the server while the old run plays on: all of it is the old run's from here.
+// ``ask`` waits for the server's answer; a refusal puts the page back as it was, a new run reopens the stream (connect).
+async function asking(ask) {
+  const at = sock;
+  S.unanswered++; S.asking = true;
+  renew(Object.keys(S.spec), true); clearAccumulated(true); waiting(); showStream();
+  try { return await ask(); } finally {
+    if (sock === at && S.asking) {
+      S.asking = false; S.unanswered = Math.max(0, S.unanswered - 1);
+      if (!S.unanswered && !S.restarting) unrenew();
+      waiting(); showStream();
+    }
+  }
+}
+// The blocks whose settings differ from the last header's: not the loop's own knob, nor a camera's or a file's frames
+// (a live camera sends one after another; each is the next picture, not a new setting).
+function changedBlocks() {
+  const was = S.settings, now = S.settings = Object.fromEntries(Object.entries(S.knobs).map(([b, ks]) =>
+    [b, JSON.stringify(ks.filter((k) => !k.loop && !["camera", "upload"].includes(k.type)).map((k) => [k.name, k.value]))]));
+  return was ? Object.keys(now).filter((b) => b in was && was[b] !== now[b]) : [];
 }
 
 function nextRun() {   // packet cells of the last run stay (dimmed) until this run's row for them arrives
@@ -178,12 +399,12 @@ function nextRun() {   // packet cells of the last run stay (dimmed) until this 
   grid.querySelectorAll(".cell").forEach((c) => c.classList.add("stale"));
 }
 
-function replayEnded(h) {   // a recorded board run ended: its last packet stays; go live, or replay it, by a button
+function replayEnded(h) {   // a recorded board run ended: its last packet stays; another backend, or the replay again, by a button
   const box = $("#replay-end"), live = (h.live || []).filter((n) => [...$("#backend").options].some((o) => o.value === n));
   const button = (text, be, title) => { const b = document.createElement("button"); b.type = "button";
     b.textContent = text; b.title = title; b.dataset.backend = be; b.addEventListener("click", () => setKnob("rx", "backend", be)); return b; };
   const msg = document.createElement("span"); msg.textContent = h.message || "the recorded board run ended";
-  box.replaceChildren(msg, ...live.map((n) => button(`go live: ${n}`, n, `stream the ${n} backend`)),
+  box.replaceChildren(msg, ...live.map((n) => button(`switch to ${n}`, n, `play the ${n} backend's run`)),
                       button("replay the recording", "board", "play the recorded board run again from its start"));
   box.hidden = false;
   setStatus("board replay ended");
@@ -215,18 +436,39 @@ function onStatus(h) {
   if (h.state === "expired") return;                   // the session's time is up: the close (4001) that follows says so
   if (h.state === "idle") return Presence.idle(h);     // the server closed a long-paused stream: offer Resume
   const what = h.block ? `${Words.block(h.block)}: ${Words.knob(h.block, h.param)}` : "";
+  const later = h.state !== "processing" && resent(h);
   // a set recomputes the whole run before its first packet plays: say so, the old run's views are already cleared
   if (h.state === "processing") { setStatus(`processing ${what}`); note(`processing ${what}: computing the new run, it plays when done ...`); return; }
   if (h.state === "board") { setStatus(h.message.startsWith("Board: off") ? "board off: no session running" : h.message); return; }
-  Graph.busy([]);
   if (h.state === "ready" && h.hold) held();
   if (h.state === "refused") setStatus("refused"); else showStream();
-  if (h.state === "refused") S.holdAccumulated = false;   // nothing restarts: the views fill again from the same run
+  if (h.switch) S.asked = S.header ? S.header.backend : null;   // a refused backend is not asked for again on a reopen
+  S.unanswered = Math.max(0, S.unanswered - 1);           // ready or refused: the answer to one change
+  if (!S.unanswered) S.sent.clear();
+  if (h.state !== "refused") S.restarting = true;         // the run at the new settings follows, from its header
+  else if (!S.unanswered && !S.restarting) unrenew();   // the same run goes on
+  waiting();
+  if (later) return note(`${what} is set in a few seconds: ${h.message}`);
   note(h.message, h.state === "refused");
+  if (h.switch) Presence.say(h.message);               // beside the Backend menu, where it was asked for
+  if (h.state === "refused") S.refused = { block: h.block, param: h.param, text: h.message };
   if (h.state === "refused" && S.sel) renderKnobs();
 }
 
+function unsay() {
+  if (S.refused) note("");
+  S.refused = null; Presence.say("");
+  document.querySelectorAll("#knobs .said").forEach((e) => e.remove());
+}
+// Enter on the value already in force changes nothing and sends nothing, but a refusal of the value before it is over
+document.addEventListener("keydown", (e) => {
+  const k = e.key === "Enter" && e.target.matches && e.target.matches("#knobs input") && e.target.closest("[data-knob]");
+  const said = k && k.querySelector(".said");
+  if (said) setTimeout(() => { if (said.isConnected) unsay(); }, 0);      // a change answered by itself has taken it off
+});
+
 function setKnob(block, param, value) {
+  unsay();                                       // an older refusal is no answer to this, nor to an emptied box: it goes
   if (value === "" || value == null) return;   // a select re-rendered under the pointer sends no choice: nothing to set
   if (block === "rx" && param === "backend" && !value) {   // no such backend in the list: nothing to switch to
     if (S.header) $("#backend").value = S.header.backend;
@@ -234,11 +476,23 @@ function setKnob(block, param, value) {
   }
   if (block === "rx" && param === "backend" && S.refusedBackends && S.refusedBackends[value]) {
     $("#backend").value = S.header ? S.header.backend : "math";   // the stream stays on the backend it runs
-    setStatus("refused"); note(S.refusedBackends[value], true);
+    setStatus("refused"); note(S.refusedBackends[value], true); Presence.say(S.refusedBackends[value]);
     return;
   }
   if (block === "rx" && param === "backend") { $("#backend").value = value; return connect(value); }
-  Graph.busy(block === "views" ? [] : Graph.downstream(block));
+  S.unsent.delete(`${block}/${param}`);          // a newer value of a setting still to be sent
+  if (!S.streaming) {   // no stream takes it now: kept, the last value of each, and set on the next one
+    S.unsent.set(`${block}/${param}`, [block, param, value]);
+    return waits();
+  }
+  const after = block === "views" ? [] : Graph.downstream(block);
+  Graph.busy([...S.renewed, ...after]);
+  const k = (S.knobs[block] || []).find((x) => x.name === param);
+  S.unanswered++;
+  if (!(k && k.type === "camera")) S.sent.set(`${block}/${param}`, [block, param, value]);
+  // a live camera's next frame follows its last, and the value it already has is no change
+  const same = k && !["camera", "upload"].includes(k.type) && JSON.stringify(k.value) === JSON.stringify(value);
+  if (!same && !(k && k.type === "camera" && Media.isLive())) renew(after, true);
   clearAccumulated(true);      // before the transition: the old settings' picture goes now, not when the new run lands
   send({ cmd: "set", block, param, value });
 }
@@ -250,7 +504,7 @@ function editing() {
   return S.dragging || !!(a && $("#knobs").contains(a) && a.matches("input[type=number], input[type=text], select"));
 }
 document.addEventListener("pointerdown", (e) => { if (e.target.matches && e.target.matches("#knobs input[type=range]")) S.dragging = true; });
-document.addEventListener("pointerup", () => { S.dragging = false; });
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { S.dragging = false; });
 
 function renderKnobs() {
   S.knobKey = JSON.stringify([S.knobs[S.sel], S.viewKnobs]);
@@ -260,9 +514,12 @@ function renderKnobs() {
   // a block with a note (what it does to the data, or a model absent here) has no view settings of its own
   // and a block lists only the settings of the views it draws (a setting's ``views``; one naming none shapes all)
   const drawn = new Set([...((S.spec[S.sel] || {}).views || []), ...blk(S.sel).order]);
-  const viewKnobs = (S.spec[S.sel] || {}).note ? []
-    : S.viewKnobs.filter((k) => !k.views || k.views.some((v) => drawn.has(v)));
+  // (but in a profile whose every block has a note: ``note_knobs``)
+  const viewKnobs = (S.spec[S.sel] || {}).note && !(S.header || {}).note_knobs ? []
+    : S.viewKnobs.filter((k) => !k.blocks || k.blocks.includes(S.sel)).filter((k) => !k.views || k.views.some((v) => drawn.has(v)));
   Knobs.render($("#knobs"), S.sel, S.knobs[S.sel], viewKnobs, setKnob, (S.spec[S.sel] || {}).title);
+  // the refusal also beside the setting it is about: the heading's line may lie above the screen
+  if (S.refused && [S.sel, "views"].includes(S.refused.block)) Knobs.say($(`#knobs [data-knob="${S.refused.param}"]`), S.refused.text);
   if (where) {
     const f = [...document.querySelectorAll("#knobs fieldset")].find((x) => x.querySelector("legend").textContent === where[0]);
     const k = f && f.querySelector(`[data-knob="${where[1]}"]`);
@@ -279,17 +536,68 @@ function select(name) {
   renderKnobs();
   const views = spec.views && spec.views.length ? spec.views : b.order;
   $("#panels").replaceChildren(...(spec.note ? [notePanel(spec.note)] : []), ...views.map((v) => panel(name, v)));
+  $("#panels").style.gridTemplateColumns = "";     // the last panels' columns are not theirs: for a frame they were wider than a phone
+  Layout.flow($("#panels"));
   if (views.includes("packets")) for (const r of S.rows.values()) addCell(r);
   views.forEach((v) => dirty.add(name + "/" + v));
+  markOld();
   fold();
   requestAnimationFrame(draw);
 }
+
+// Only a visitor's own pick of a block comes here (a click, a tap, Enter), never a run or a packet. Its views lie below the
+// graph: where none of them is on the screen the page goes to them, with a way back. It waits as long as a second click
+// may take (a double-click edits the block), and a visitor who starts to scroll meanwhile is left alone.
+const SECOND_CLICK_MS = 450;
+let bringing = 0;
+const seenEnough = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight - Math.min(window.innerHeight * 0.35, r.height); };   // whole, or a third of the screen of it
+const goTo = (el, below = 0) => { place = null; window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - below,
+  behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
+function picked(name) {
+  document.body.style.minHeight = ""; place = null;
+  select(name);
+  clearTimeout(bringing);
+  bringing = setTimeout(() => {
+    const first = $("#panels .panel"), pop = $("#ge-pop");
+    if (S.sel !== name || !first || seenEnough(first) || (pop && !pop.hidden) || $(".zoom-view")) return;
+    $("#insp-back").hidden = false;
+    // from the block's title where its settings leave the first view on the screen, else down to that view
+    const head = $(".insp-head"), gap = first.getBoundingClientRect().top - head.getBoundingClientRect().top;
+    if (gap < window.innerHeight * 0.6) goTo(head); else goTo(first, window.innerHeight * 0.4);
+  }, SECOND_CLICK_MS);
+}
+// The listing opens under the graph (graph.js) and grows when its text has come: brought up at once and again then, unless
+// its top is already in the upper half or the visitor has begun to scroll.
+let scrolledBy = 0;
+function bringListing(k, loaded) {
+  const mine = scrolledBy, up = () => {
+    const r = k.getBoundingClientRect();
+    if (k.hidden || mine !== scrolledBy || (r.top >= 0 && r.top < window.innerHeight / 2)) return;
+    $("#insp-back").hidden = false; goTo(k, 8);
+  };
+  up();
+  if (loaded) loaded.then(() => requestAnimationFrame(up));
+}
+for (const ev of ["wheel", "touchmove"]) document.addEventListener(ev, () => { clearTimeout(bringing); scrolledBy++; place = null; document.documentElement.style.overflowAnchor = ""; }, { passive: true });
+// back at the block by the visitor's own scrolling: the way back has nothing left to do
+document.addEventListener("scrollend", () => {
+  const n = $(`.node[data-block="${S.sel}"]`), r = n && n.getBoundingClientRect(), k = $("#graph-code");
+  if (r && r.top >= 0 && r.bottom <= window.innerHeight && !(k && !k.hidden && k.getBoundingClientRect().top < window.innerHeight)) $("#insp-back").hidden = true;
+});
+$("#insp-back").addEventListener("click", () => {
+  $("#insp-back").hidden = true;
+  const graph = $("section.graph"), node = $(`.node[data-block="${S.sel}"]`), n = node && node.getBoundingClientRect();
+  // the graph from its top, unless the block left lies below the screen then
+  if (n && n.bottom - graph.getBoundingClientRect().top > window.innerHeight) goTo(node, Math.max(8, (window.innerHeight - n.height) / 2));
+  else goTo(graph);
+  if (node) node.focus({ preventScroll: true });
+});
 
 // A block whose views need the receiver model, in a clone without it (wifi_live.session_header): the server's note,
 // its e-mail address a link
 function notePanel(text) {
   const p = document.createElement("section"), c = document.createElement("p");
-  p.className = "panel wide rx-note"; c.className = "caption";
+  p.className = "panel wide rx-note"; c.className = "caption"; p.dataset.note = text;
   text.split(/(\S+@\S+\.[a-z]+)/).forEach((t, i) => {
     if (i % 2) { const a = document.createElement("a"); a.href = "mailto:" + t; a.textContent = t; c.append(a); }
     else if (t) { const n = document.createElement("span"); n.className = "note-text"; n.textContent = t; c.append(n); }
@@ -298,15 +606,33 @@ function notePanel(text) {
   return p;
 }
 
+// A panel's title and caption: the message's own first, then the profile's words in this run's header, then the kind's.
+function panelWords(block, view) {
+  const own = (S.header && S.header.panels) || {}, b = blk(block);
+  const [title, caption] = own[`${block}/${view}`] || own[view] || PANELS[view] || [view, ""];
+  return [(b.titles || {})[view] || title, (b.captions || {})[view] || caption];
+}
+// A panel is kept from run to run, and the header may name it anew: its words follow, and the badges on the nodes.
+function reword(before) {
+  if (JSON.stringify(before) === JSON.stringify(S.header.panels)) return;
+  Object.keys(S.spec).forEach(badges);
+  document.querySelectorAll("#panels .panel[data-view], .panel.zoom-view").forEach((p) => {
+    const { block, view } = p.dataset, [title, caption] = panelWords(block, view);
+    $("h2", p).textContent = title;
+    if (view !== "packets") $(".caption", p).innerHTML = caption;     // (the packet table's first caption is its own detail line)
+    dirty.add(block + "/" + view);                                    // a caption made from the data is written again over it
+  });
+  requestAnimationFrame(draw);
+}
+
 function panel(block, view) {
-  const [kindTitle, kindCaption] = PANELS[view] || [view, ""], title = (blk(block).titles || {})[view] || kindTitle;
-  const caption = (blk(block).captions || {})[view] || kindCaption;   // a message's own caption (h.caption) wins
+  const [title, caption] = panelWords(block, view);
   const p = document.createElement("section");
   // a strip takes the row, a picture two columns at least; layout.js places the rest so that every row is full
   p.className = "panel" + (["envelope", "bytes", "segments"].includes(view) ? " wide" : view === "media" ? " picture" : "");
   p.dataset.view = view; p.dataset.block = block;
   const basis = blk(block).basis[view];
-  p.innerHTML = `<header><h2></h2><span class="tag">basis <b class="basis">${basis || "none"}</b></span></header>`;
+  p.innerHTML = `<header><h2></h2><span class="tag"><b class="basis">${basis ? Words.basis(basis) : "none"}</b></span></header>`;
   if (basis) $(".basis", p).dataset.basis = basis;
   $("h2", p).textContent = title;
   if (view === "packets") {
@@ -335,12 +661,13 @@ function followLoop(packet) {
   if (moved && S.sel && !editing()) renderKnobs();
 }
 function handle(h, body) {
-  if (h.view === "session") return onSession(h);
+  if (h.view === "session") { onSession(h); S.streaming = true; Presence.running(); ChainPresets.streaming(); if (S.gaveUp) { Presence.say(S.gaveUp); S.gaveUp = null; } return resend(); }
   if (h.view === "status") return onStatus(h);
   const name = h.block || "rx", b = blk(name);
-  if (b.basis[h.view] !== h.basis) { b.basis[h.view] = h.basis; badges(name); setBasis(name, h.view, h.basis); }
+  const basis = h.bases ? h.bases.join("+") : h.basis;     // a drawing from two sources names both
+  if (b.basis[h.view] !== basis) { b.basis[h.view] = basis; badges(name); setBasis(name, h.view, basis); }
   if (!b.order.includes(h.view)) { b.order.push(h.view); if (S.sel === name && !(S.spec[name] || {}).views) select(name); }
-  if (S.sel == null) select(name);
+  if (S.sel == null) select(S.back && S.spec[S.back] ? S.back : name);
   if (h.packet != null) {
     S.lastPacket = h.packet;
     followLoop(h.packet);
@@ -361,7 +688,9 @@ function handle(h, body) {
   if (((b.decided ||= {})[h.view] || "") !== (h.decided || "")) { b.decided[h.view] = h.decided || ""; badges(name); }
   if (h.withheld || (b.held || {})[h.view]) withhold(name, h.view, h.withheld, undefined, h.absent);
   if (h.withheld && h.view === "correlation" && b.views.correlation) delete b.views.correlation.marks;   // no stale marker words
+  if (!S.renewed.has(name) && S.old.delete(name + "/" + h.view)) markOld();
   if (h.withheld) return;                                                              // no data here: the reason shows
+  if (S.renewed.has(name) && RENEWED.includes(h.view)) return;    // the old settings' picture or packet, still in flight
   if (h.view === "packets") addRow(h.row || {});
   else if (h.view === "estimates") {                                                  // rows (C3) or the key/value form
     b.views.estimates = h.rows ? { rows: h.rows } : h.estimates;
@@ -369,6 +698,7 @@ function handle(h, body) {
   }
   else if (h.view === "decision") b.views.decision = { ...h, flag: body || null };   // its marks; the data is the upstream's
   else if (h.view === "segments") b.views.segments = h;                              // header-only: the spans
+  else if (CHARTS.includes(h.view)) b.views[h.view] = { ...h, data: body };           // axes, lines and marks; an image or none
   else if (h.view === "tiles") addTile(b, h);                                         // a tile a packet
   else if (S.holdAccumulated && ACCUMULATED.includes(h.view)) return;   // the old settings' run, still in flight
   else if (body) store(b, h, body);
@@ -376,7 +706,8 @@ function handle(h, body) {
   requestAnimationFrame(draw);
 }
 
-const run = () => (S.header ? S.header.seq : 0);    // the run a message belongs to: the page's session counter
+// the run a message belongs to: the page's session counter, or where the profile names its own unit the run its status line counts
+const run = () => (!S.header ? 0 : S.header.unit ? S.run : S.header.seq);
 
 // A block's per-packet tiles, a rolling history across the runs: keyed by (run, packet), the newest TILES kept (and
 // drawn); the caption counts the current run's (``seen`` per status, ``total``), so a replay that loops never counts
@@ -384,6 +715,7 @@ const run = () => (S.header ? S.header.seq : 0);    // the run a message belongs
 const TILES = 64;
 function addTile(b, h) {
   const t = (b.views.tiles ||= Object.assign(new Map(), { seen: {}, total: 0, run: run() }));
+  if (h.tile.first) t.clear();        // a profile whose tiles are one run's, not a history
   if (t.run !== run()) Object.assign(t, { seen: {}, total: 0, run: run() });
   const key = `${run()}/${h.packet}`, old = t.get(key), s = h.tile.status;
   if (old) { t.seen[old.status]--; t.delete(key); } else t.total++;
@@ -428,10 +760,10 @@ function store(b, h, body) {
   } else if (v === "constellation" && h.grid) {
     b.views.constellation = { data: body, grid: h.grid, limit: h.limit, symbols: h.symbols };
   } else if (v === "constellation") {
-    b.views.constellation = Object.assign(body, { symbols: h.symbols });   // points: the array, its count beside
+    b.views.constellation = Object.assign(body, { symbols: h.symbols, label: h.label });   // points: the array, its count beside
   } else if (v === "media") {
     b.views.media = Media.follow(b.views.media, { data: body, frame: h.frame, frames: h.frames, fragments: h.fragments,
-      arrived: h.arrived, cut: h.cut, seqs: h.seqs, frags: h.frags, mpdu: h.mpdu, say: h.say, run: run(),
+      arrived: h.arrived, drawable: h.drawable, cut: h.cut, seqs: h.seqs, frags: h.frags, mpdu: h.mpdu, say: h.say, run: run(),
       over: h.over, label: h.label });
     if (h.done) Media.received();   // the run's last packet: a live camera sends its next frame
   } else if (v === "raster") {
@@ -491,7 +823,7 @@ function withhold(block, view, why, p = $(`.panel[data-block="${block}"][data-vi
     requestAnimationFrame(draw);
   }
   const tag = p && $(".basis", p), basis = is ? "" : blk(block).basis[view] || "";   // an absence has no basis
-  if (tag) { tag.textContent = basis || "none"; if (basis) tag.dataset.basis = basis; else delete tag.dataset.basis; }
+  if (tag) { tag.textContent = basis ? Words.basis(basis) : "none"; if (basis) tag.dataset.basis = basis; else delete tag.dataset.basis; }
   if (!p || ((p.dataset.withheld || "") === (why || "") && p.classList.contains("absent") === is)) return;
   p.classList.toggle("withheld", !!why);
   p.classList.toggle("absent", is);
@@ -523,16 +855,19 @@ function fold() {
 // profile states is absent); the glance's view first, each named by its declared title when it has one.
 // A block's badge names: each view's declared title, or, on a packet that carries none of the view's mark, what the
 // block decided ('decided', visitor review 8: never "marks on ..." over marks that are not drawn)
-const badgeTitles = (b) => ({ ...(b.titles || {}),
+// (the profile's own words for its panels first: the session header's ``panels``)
+const badgeTitles = (b, block) => ({
+  ...Object.fromEntries(Object.entries((S.header && S.header.panels) || {}).filter(([k]) => !k.includes("/") || k.startsWith(`${block}/`))
+    .sort(([k], [l]) => k.includes("/") - l.includes("/")).map(([k, w]) => [k.split("/").pop(), w[0]])), ...(b.titles || {}),
   ...Object.fromEntries(Object.entries(b.decided || {}).filter(([, w]) => w)) });
 function badges(block) {
   const b = blk(block);
-  Graph.badges(block, b.basis, b.held || {}, miniView(block), badgeTitles(b), b.absent || {});
+  Graph.badges(block, b.basis, b.held || {}, miniView(block), badgeTitles(b, block), b.absent || {});
 }
 
 function setBasis(block, view, basis) {
   const el = $(`.panel[data-block="${block}"][data-view="${view}"] .basis`);
-  if (el) { el.textContent = basis; el.dataset.basis = basis; }
+  if (el) { el.textContent = Words.basis(basis); el.dataset.basis = basis; }
 }
 
 // The stream rate: every packet passes through every block, so one rate holds on every edge. It is measured on
@@ -551,7 +886,9 @@ function arrive(block, packet) {
 function showRate(r) {
   Graph.edges(r);
   const el = $("#pace");
-  if (el) el.textContent = r ? `${$("#throughput").textContent || $("#run-label").textContent ? " | " : ""}Played on the edges: ${Plots.num(r, 1, "pkt/s")} (the Speed setting)` : "";
+  if (!el) return;
+  el.style.visibility = r ? "" : "hidden";         // without packets it says nothing and keeps its room: what is read below stays put
+  if (r) el.textContent = `${$("#throughput").textContent || $("#run-label").textContent ? " | " : ""}Played on the edges: ${Words.say(Plots.num(r, 1, "pkt/s"))} (the Speed setting)`;
 }
 
 function streamRate() {
@@ -610,6 +947,7 @@ function addCell(r) {
 function tally() {
   const el = $("#tally");
   if (!el) return;
+  if ([...S.renewed].some((n) => blk(n).order.includes("packets"))) { el.textContent = "| the settings changed: waiting for the new run"; return; }
   const t = S.header && S.header.tally, rows = [...S.rows.values()];
   let n = rows.length, counts = {}, vs = null;
   if (t) ({ packets: n, counts, vs } = t);
@@ -619,6 +957,6 @@ function tally() {
     if (m.length) vs = { basis: m[0].basis, of: m.length, differs: m.filter((row) => row.vs_model === "differs").length };
   }
   if (!t && !n) { el.textContent = ""; return; }
-  el.textContent = `| ${n} packets${t ? "" : " so far"}: ` + Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")
+  el.textContent = `| ${n} ${Words.unit()}${n === 1 ? "" : "s"}${t ? "" : " so far"}: ` + Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")
     + (vs ? ` | ${vsName(vs.basis)}: ${vs.of - vs.differs}/${vs.of} agree` + (vs.differs ? ` (${vs.differs} ringed)` : "") : "");
 }

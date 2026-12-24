@@ -7,7 +7,7 @@ visitor picks by name, served on the chain presets' paths (/api/chain/presets GE
 A profile mixes ``SettingPresets`` in before ``Live`` and defines ``setting_presets() -> {name: {title, description,
 settings, order}}``; each value is derived by the profile (from a record, a model), never typed in. A preset runs from
 the profile's start values with its settings (the groups in PRESET_KEEPS kept as the visitor set them) on the math
-backend; a name not among the profile's own is refused, never read as anything else.
+backend, or with ``PRESET_KEEPS_BACKEND`` on the one in use; a name not among the profile's own is refused, never read as anything else.
 
 The routes reach the visitor whatever the profile's own ``api`` serves: a class that mixes this in answers the presets'
 paths first (``__init_subclass__`` wraps the ``api`` it resolves), so the server, which asks ``api`` alone, serves them
@@ -23,6 +23,8 @@ from .live import parse_json
 
 
 class SettingPresets:
+    PRESET_KEEPS_BACKEND = False      # True: a preset runs on the backend in use, not on math
+
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
         own = getattr(cls, "api", None)
@@ -92,7 +94,9 @@ class SettingPresets:
                            **{g: copy.deepcopy(saved[0][g]) for g in self.PRESET_KEEPS if g in saved[0]}}
             for block, kv in preset.get("settings", {}).items():
                 self.values[block].update(kv)
-            self.values[self.BACKEND_BLOCK]["backend"] = "math"
+            now = saved[0][self.BACKEND_BLOCK].get("backend", "math")
+            backend = now if self.PRESET_KEEPS_BACKEND and now in self.backends() else "math"
+            self.values[self.BACKEND_BLOCK]["backend"] = backend
             self.session = None
             try:
                 self._build()
@@ -102,5 +106,5 @@ class SettingPresets:
                 return 400, {"state": "refused", "message": msg, "faults": [msg]}
         self.preset = name
         return 200, {"state": "ready", "restart": True, "preset": name, "title": preset.get("title", name),
-                     "backend": "math", "backends": self.backends(), "digest": self.run_digest(),
+                     "backend": backend, "backends": self.backends(), "digest": self.run_digest(),
                      "settings": copy.deepcopy(preset.get("settings", {}))}

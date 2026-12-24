@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from radiolab.demos import wifi_public as P
+from radiolab.demos.wifi_mac_inside import MacInside
 from radiolab.views import protocol, server
 from radiolab.views.visitors import BUSY, SLOW, Visitors
 
@@ -257,6 +258,24 @@ def test_rtl_bytes_where_a_run_holds_them_draw_mac_rx_and_compare(tmp_path, gall
     app.close()
 
 
+def test_a_packet_the_recording_missed_is_missed_everywhere(tmp_path, gallery):
+    """Low SNR under rtl (review of efae503): Compare said "1 missed", MAC RX "not available" for the same packet."""
+    for run in gallery["runs"]:
+        if run["request"]["seed"] == P.GALLERY["seed"]:
+            run["result"]["rows"][2].update(status="missed", fcs_ok=None, bytes_equal=0, first_diff=None)
+    app = P.PublicApp(tmp_path, gallery, None)
+    msgs = list(app.factory("rtl"))
+    rows = [h["row"] for v, h, _ in msgs if v == "packets"]
+    tiles = [h["tile"] for v, h, _ in msgs if v == "tiles"]
+    assert [r["index"] for r in rows if r["status"] == "missed"] == [2] == [t["index"] for t in tiles if t["status"] == "missed"]
+    assert "unavailable" not in {t["status"] for t in tiles}
+    mac = MacInside(app.live)
+    for packet in (0, 2):
+        grid = next(v for v in mac.view(packet, "fcs_check")["views"] if v["kind"] == "grid")
+        assert [r[0] for r in grid["rows"] if r[-1] == "nothing decoded"] == [2]
+    app.close()
+
+
 def test_a_backend_that_gives_no_bytes_never_counts_its_packets_missed(tmp_path, gallery):
     """The RTL gallery gives verdicts, not decoded bytes: every block reading the rx bytes says "not available on
     this backend" with the backend's reason (the session passes ``withheld`` on), never "nothing decoded"; the MAC RX
@@ -275,6 +294,12 @@ def test_a_backend_that_gives_no_bytes_never_counts_its_packets_missed(tmp_path,
     assert len(held) == 12 and all(h["withheld"] and h["basis"] == "RTL" for h in held)
     data = [f for f in app.live.session._outputs.get("mac_rx.data", []) if not f.data.size]
     assert data and all(f.meta.get("withheld") for f in data)   # the core passed the reason downstream
+    # the opened MAC RX says what its tiles say (review of 0.3.3: a red "nothing decoded" beside "12/12 packets equal")
+    mac = MacInside(app.live)
+    for packet, tile in enumerate(tiles):
+        grid = next(v for v in mac.view(packet, "fcs_check")["views"] if v["kind"] == "grid")
+        assert (grid["rows"][packet][-1] == "pass") is (tile["status"] == "ok"), (packet, grid["rows"][packet], tile)
+    assert mac.minis(0)["minis"]["fcs_check"]["b"] == [int(t["status"] == "ok") for t in tiles]
     for v, h, b in msgs:
         protocol.decode(protocol.encode(v, h, b))
     app.close()

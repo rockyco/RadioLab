@@ -34,18 +34,15 @@ keeps 60 us.
 """
 from __future__ import annotations
 
-import base64
-import binascii
-import json
-from pathlib import Path
-
 from radiolab.mac80211 import aggregate as AG, encap as E, frames as F, sequence as S
 from radiolab.mac80211 import timing as T
+from radiolab.flow import media
+from radiolab.flow.media import (CRC_LEN, FILL, HDR_LEN, LAB_LEN, MAGIC, MAGIC2, MEDIA, SENT,  # noqa: F401  their home
+                                 UPLOAD_MAX_BYTES, UPLOAD_MAX_FRAMES, app_check, builtin, is_jpeg, lab_header, upload)
 
 APP = "P2V image_link v2, app layer"
 LAB = "lab app header, app layer"
-LAB_LEN, HDR_LEN, CRC_LEN, FCS_LEN = 2, 8, 4, 4                     # LAB_LEN: FRAME u16 LE
-MAGIC, MAGIC2, FILL = 0xA5, 0x5A, 0x80
+FCS_LEN = 4
 DST, SRC, BSSID = 0x02A1C0000001, 0x02A1C0000002, 0xAABBCCDDEEFF
 IP_SRC, IP_DST, SPORT, DPORT = "192.0.2.2", "192.0.2.1", 50000, 5000   # RFC 5737 documentation addresses
 TID, MTU = 5, 1500
@@ -53,11 +50,7 @@ MAC_LEN = F.header_len(1, 0, True)                                  # 26: QoS Da
 OVER = E.LLC_LEN + E.IPV4_LEN + E.UDP_LEN                           # 36 octets between MAC body and UDP payload
 CHUNK = MTU - E.IPV4_LEN - E.UDP_LEN - LAB_LEN - HDR_LEN - CRC_LEN           # JPEG octets in one app fragment
 MAX_PACKETS = 128                    # a source needing more is refused with its count and what to change
-UPLOAD_MAX_BYTES = 46_000            # one WebSocket command (64 KiB) holds this much JPEG as base64
-UPLOAD_MAX_FRAMES = 8
-MEDIA = Path(__file__).resolve().parents[2] / "vectors" / "media"
 KINDS = ("random", "image", "video", "webcam")
-SENT = ("image", "video", "webcam")   # what the page may send: a file it encoded, or its camera's frames
 ACK_US = T.ack_airtime_us()                                         # an Ack at 6 Mb/s non-HT (17.4.3): 44 us
 DURATION_US = T.ack_duration_us(ACK_US)                            # 60 us in both bands; the Ack at 6 Mb/s
 HEADER = dict(addr1=BSSID, addr2=SRC, addr3=DST, to_ds=1, from_ds=0, duration=DURATION_US,
@@ -81,20 +74,8 @@ def capacity(cfg) -> int:
 
 
 def fragments(blob: bytes, frag: int = CHUNK) -> list[bytes]:
-    """The app layer: ``blob`` in image_link v2 fragments of at most ``frag`` octets."""
-    total = -(-len(blob) // frag)
-    out = []
-    for seq in range(total):
-        payload = blob[seq * frag:(seq + 1) * frag]
-        body = bytes([MAGIC, MAGIC2]) + seq.to_bytes(2, "little") + total.to_bytes(2, "little") \
-            + len(payload).to_bytes(2, "little") + payload
-        out.append(body + (binascii.crc32(body) & 0xFFFFFFFF).to_bytes(4, "little"))
-    return out
-
-
-def lab_header(frame: int) -> bytes:
-    """The lab app header in front of a frame's image_link bytes: FRAME u16 LE (the frame's number, mod 65536)."""
-    return (frame % 65536).to_bytes(LAB_LEN, "little")
+    """The app layer at this link's fragment size (media.fragments)."""
+    return media.fragments(blob, frag)
 
 
 def msdu(app: bytes, ident: int) -> bytes:
@@ -166,28 +147,11 @@ def mac_fields(p: dict) -> dict:
             "more_frag": p["more_frag"], "retry": p["retry"]}
 
 
-def app_check(d: bytes) -> tuple[dict | None, str | None]:
-    """(FRAME from the lab app header; SEQ, TOTAL, LEN and payload of the image_link fragment after it, None) when
-    the fragment's magic and CRC pass; (read, why) if not. Only the received bytes decide."""
-    if len(d) < LAB_LEN + HDR_LEN + CRC_LEN:
-        return None, f"{len(d)} B, shorter than the lab app header and an image_link fragment"
-    frame, b = int.from_bytes(d[:LAB_LEN], "little"), d[LAB_LEN:]
-    if b[0] != MAGIC or b[1] != MAGIC2:
-        return {"frame": frame}, f"magic {b[:2].hex(' ')}, not {MAGIC:02x} {MAGIC2:02x}"
-    seq, total, n = (int.from_bytes(b[i:i + 2], "little") for i in (2, 4, 6))
-    f = {"frame": frame, "seq": seq, "total": total, "len": n}
-    if HDR_LEN + n + CRC_LEN != len(b):
-        return f, f"LEN {n} does not match the datagram"
-    if binascii.crc32(b[:HDR_LEN + n]) & 0xFFFFFFFF != int.from_bytes(b[HDR_LEN + n:], "little"):
-        return f, "fragment CRC mismatch"
-    return {**f, "payload": b[HDR_LEN:HDR_LEN + n]}, None
-
-
-def receive(psdus: list[bytes | None], image: bool = True) -> list[dict]:
+def receive(psdus: list[bytes | None], image: bool = True, ended: bool = True) -> list[dict]:
     """One row a packet, as the receiving MAC and the layers above it see the stream in order: fcs, header (MAC),
     step (what the MAC did with it), msdu (its sequence number), fields (every parsed field with its layer), app
     (image_link fields), delivered (the app payload, at the packet that completed its MSDU) and why (None when its
-    MSDU reached the app)."""
+    MSDU reached the app; "held" for a fragment that waits for the rest of its MSDU while the stream has not ``ended``)."""
     defrag, dup, rows = S.Defragmenter(), S.DuplicateFilter(), []
     for psdu in psdus:
         m = unwrap(psdu)
@@ -231,7 +195,7 @@ def receive(psdus: list[bytes | None], image: bool = True) -> list[dict]:
     for r in rows:                         # a held fragment whose MSDU completed reached the app with it
         if r["why"] == "held" and r["msdu"] in done:
             r["why"] = None
-        elif r["why"] == "held":
+        elif r["why"] == "held" and ended:
             r["why"] = f"MSDU {r['msdu']} incomplete: a fragment was lost"
     return rows
 
@@ -272,6 +236,7 @@ class Reassembly:
         self.got: dict[tuple[int, int], bytes] = {}
         self._rx: list[bytes | None] = [None] * len(self.sent)
         self.placed: set[int] = set()                       # the packets placed so far (arrived or lost)
+        self.held: set[int] = set()                         # those that arrived as a fragment of an MSDU not whole yet
 
     def frame_of(self, sent: bytes) -> int:
         return self.cell[self.index[sent]][0]
@@ -282,8 +247,8 @@ class Reassembly:
         i = self.index[sent]
         self._rx[i] = received
         self.placed.add(i)
-        rows = receive(self._rx[:i + 1], self.image)
-        r = rows[-1]
+        r = receive(self._rx[:i + 1], self.image, ended=False)[-1]
+        self.held.discard(i) if r["why"] != "held" else self.held.add(i)
         if r["step"] == "MSDU complete" and r["why"] is None:
             key = (r["app"]["frame"], r["app"]["seq"]) if self.image else (r["msdu"], 0)   # random: MSDU i is frame i
             if self.chunk.get(key) == len(r["delivered"]):
@@ -299,9 +264,12 @@ class Reassembly:
         return sum(i in self.placed for i in self.packets(k))
 
     def frame(self, k: int) -> tuple[bytes, list[str]]:
-        """(the frame's bytes, each packet's cell "ok" or "lost")."""
+        """(the frame's bytes, each packet's cell: "ok", "held" (it arrived; the rest of its MSDU is still to come) or
+        "lost"). Once every packet of its MSDU is placed, a held fragment of an MSDU that is not whole is lost with it."""
         blob = b"".join(self.got.get((k, p), bytes([FILL]) * self.chunk[k, p]) for p in self.parts[k])
-        return blob, ["ok" if (k, p) in self.got else "lost" for p in self._cell_parts(k)]
+        cells = list(zip(self.packets(k), self._cell_parts(k)))
+        open_ = {p for i, p in cells if i not in self.placed}
+        return blob, ["ok" if (k, p) in self.got else "held" if i in self.held and p in open_ else "lost" for i, p in cells]
 
     def _cell_parts(self, k: int) -> list[int]:
         """The fragment key of each of frame ``k``'s cells, in cell order."""
@@ -311,38 +279,3 @@ class Reassembly:
                 sns.append(sn)
         by_sn = dict(zip(sns, self.parts[k]))
         return [by_sn[sn] for f, sn, _ in self.cell if f == k]
-
-
-# -- the sources -------------------------------------------------------------------------------
-def builtin() -> dict:
-    """{"image": {name: [jpeg, ...]}, "video": {name: [jpeg, ...]}} from vectors/media."""
-    index = json.loads((MEDIA / "index.json").read_text())
-    return {kind: {name: [(MEDIA / f).read_bytes() for f in e["files"]] for name, e in items.items()}
-            for kind, items in index.items()}
-
-
-def is_jpeg(b: bytes) -> bool:
-    return len(b) >= 4 and b[:2] == b"\xff\xd8" and b[-2:] == b"\xff\xd9"
-
-
-def upload(value: dict) -> tuple[str, list[bytes]]:
-    """(kind, frames) of a browser upload {"kind", "frames": [base64 JPEG, ...]}: a file it encoded (image, video)
-    or its camera's frames (webcam); ValueError names what is wrong."""
-    if not isinstance(value, dict) or value.get("kind") not in SENT:
-        raise ValueError("an upload is {kind: image | video | webcam, frames: [base64 JPEG, ...]}")
-    raw = value.get("frames")
-    if not isinstance(raw, list) or not raw:
-        raise ValueError("an upload carries at least one frame")
-    if len(raw) > (1 if value["kind"] == "image" else UPLOAD_MAX_FRAMES):
-        raise ValueError(f"at most {UPLOAD_MAX_FRAMES} video or camera frames (an image is one)")
-    try:
-        frames = [base64.b64decode(f, validate=True) for f in raw]
-    except (binascii.Error, TypeError, ValueError):
-        raise ValueError("a frame is not base64") from None
-    if sum(map(len, frames)) > UPLOAD_MAX_BYTES:
-        raise ValueError(f"the upload is {sum(map(len, frames))} B; at most {UPLOAD_MAX_BYTES} B")
-    if not all(is_jpeg(f) for f in frames):
-        raise ValueError("every frame must be one JPEG (the page encodes what you choose)")
-    return value["kind"], frames
-
-

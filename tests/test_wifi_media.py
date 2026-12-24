@@ -244,3 +244,23 @@ def test_without_an_image_the_mac_nodes_say_so(tmp_path):
         assert live.block_views("mac", be) == ["segments"] and \
             live.block_note("mac", be).endswith(". No image in this run: " + {"rtl": "the rtl run carries random data.",
                                                                   "board": "the board run carries its recorded test data."}[be])
+
+
+def test_a_fragment_that_waits_for_its_msdu_is_held_and_not_lost():
+    """The fragmentation preset counted up to six "lost" of a picture that arrived whole (reviewer, 24 December 2026)."""
+    sent = [m for m, _ in M.mpdus([bytes(range(250)) * 4], 300)]           # one MSDU in several MPDUs
+    assert len(sent) > 3
+    re_ = M.Reassembly(sent)
+    k = re_.frame_of(sent[0])
+    for i, psdu in enumerate(sent[:-1]):
+        re_.add(psdu, psdu)
+        states = re_.frame(k)[1][:i + 1]
+        assert "lost" not in states and states[-1] == "held", (i, states)
+    re_.add(sent[-1], sent[-1])
+    assert set(re_.frame(k)[1]) == {"ok"}
+    gone = M.Reassembly(sent)                                  # one never arrives: at the end of its MSDU all of it is lost
+    for i, psdu in enumerate(sent):
+        gone.add(psdu, None if i == 1 else psdu)
+        if i == 1:
+            assert gone.frame(k)[1][:2] == ["held", "lost"]
+    assert set(gone.frame(k)[1]) == {"lost"}

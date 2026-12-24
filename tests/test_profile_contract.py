@@ -44,6 +44,18 @@ def test_every_block_shows_a_glance_and_every_stage_a_mini(demo, tmp_path):
                     f"{preset}: {name}/{s} shows {m!r}"
 
 
+@pytest.mark.parametrize("demo", [d["id"] for d in catalogue.DEMOS])
+def test_no_run_computed_here_is_called_live(demo, tmp_path):
+    """"live" is a board session followed as it runs. A run computed first and then played says "computed"."""
+    live = _live(demo, None, tmp_path)
+    for backend in [b for b in live.backends() if b != "board"]:
+        assert live.session_header(backend)["stream"] in ("computed", "replay", "model replay"), backend
+    live.board, live.board_live = None, lambda: iter(())
+    assert live.stream_word("board") == "live"
+    live.board, live.board_live = lambda: iter(()), None
+    assert live.stream_word("board") == "replay"
+
+
 def test_a_profile_without_a_glance_is_refused_by_name(tmp_path):
     demo = catalogue.DEMOS[0]["id"]
     live = _live(demo, None, tmp_path)

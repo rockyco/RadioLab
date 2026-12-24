@@ -4,7 +4,7 @@
 
 RadioLab is an interactive radio lab in your browser. Connect signal-processing blocks, change channel settings and see how the waveforms, spectra, constellations and receiver decisions change.
 
-[Try the recorded demos](https://rockyco.github.io/radiolab-replay/) · [Install and run](docs/INSTALL.md)
+[Try the Wi-Fi demo in your browser](https://radiolab.algosilicon.com/) · [Watch the recorded demos](https://rockyco.github.io/radiolab-replay/) · [Install and run](docs/INSTALL.md)
 
 ![Interactive radio flowgraph](docs/img/chain.png)
 
@@ -32,7 +32,9 @@ Follow the signal through a chain, inspect the spectrum and waterfall, try diffe
 
 [**Installation and simulation guide**](docs/INSTALL.md) — setup, demo commands, local RTL simulation, tests and architecture.
 
-**Current release: 0.3.2** — Estimates table layout and concise documentation. [Release history](docs/INSTALL.md#releases).
+[**Add a block, a view or a demo**](docs/EXTENDING.md) — step by step, with short examples to run.
+
+**Current release: 0.3.3** — A link that comes back by itself, and controls and presets that do what they say. [Release history](docs/INSTALL.md#releases).
 
 ## Open source and evaluation
 

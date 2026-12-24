@@ -65,7 +65,7 @@ def main(argv=None):
         c.call("Page.navigate", url=url)
         for _ in range(240):
             time.sleep(0.5)
-            if (c.eval("typeof S === 'object' && !!S.header && ((document.querySelector('#status') || {}).textContent || '').match(/^(live|replay)/)")):
+            if (c.eval("typeof S === 'object' && !!S.header && ((document.querySelector('#status') || {}).textContent || '').match(/^(live|computed|replay)/)")):
                 break
         else:
             print("could not run: the page never went live"); return 127

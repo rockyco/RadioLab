@@ -18,7 +18,7 @@ from . import wifi_mac_layers as L
 from . import wifi_media as M
 
 GRAPH = L.load("mac_tx_stages.json")
-CODE = {"msdu_in": [M.msdu, M.lab_header, M.fragments, E.llc_snap, E.ipv4, E.udp], "amsdu_tx": [AG.amsdu],
+CODE = {"msdu_in": [M.msdu, M.lab_header, M.media.fragments, E.llc_snap, E.ipv4, E.udp], "amsdu_tx": [AG.amsdu],
         "sequence": [M.mpdus], "fragment_tx": [S.fragment, S.fragment_size, M.threshold], "ccmp_tx": [C.encrypt],
         "mpdu": [F.build_data, F.fcs], "ampdu": [AG.ampdu, AG.delimiter, AG.crc8],
         "access": [T.access, T.nav, T.contention_window, T.aifs_us]}

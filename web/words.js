@@ -17,5 +17,13 @@ const Words = (() => {
   const CARRIES = { u8: "bytes", c64: "complex samples", i16x2: "complex integer samples", f32: "real values", llr8: "soft bits",
     rec: "records" };
   const dtype = (d) => CARRIES[d] || d || "";
-  return { block, port, edge, knob, needs, dtype, CARRIES };
+  // (a profile's picture may come in pieces of its own kind, not a frame in fragments)
+  // a basis as the page's mark says it: the Python of this lab is a software model; every other basis by its own name
+  const basis = (b) => String(b).split("+").map((x) => (x === "model" ? "software model" : x)).join(" + ");
+  const brief = (b) => basis(b).replace("software model", "software");       // on a block's small badges
+  // what one step of the stream is called: the session header's ``unit`` where the profile declares one, else "packet"
+  const unit = () => (typeof S === "object" && S.header && S.header.unit) || "packet";
+  const say = (s) => (unit() === "packet" ? s : String(s).replace(/packet/g, unit()).replace(/Packet/g, unit()[0].toUpperCase() + unit().slice(1))
+    .replace(/pkt\/s/g, `${unit()}s/s`).replace(/\bframe/g, "picture").replace(/\bFrame/g, "Picture").replace(/fragment/g, "block"));
+  return { unit, say, basis, brief, block, port, edge, knob, needs, dtype, CARRIES };
 })();

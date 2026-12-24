@@ -8,6 +8,7 @@
      optional: "locked" (greyed, with the reason), "note", "default", "stage" (with "stage_label", the
      stage's name a visitor reads), "what", "enable" {off, on}, "views" (a view setting:
      the views it shapes; a block lists only the settings of the views it draws),
+     "blocks" (a view setting: the only blocks whose list shows it, when two draw the same view),
      "effect_when" {"<block>/<knob>": value}: the settings under which its effect shows (the UI sweep sets them first);
      "memory" (an average a view setting's views keep, in packets): "count" (the value is the packets averaged) or
      "forgetting" (the value is the weight on the past: about 1 / (1 - value) packets); the UI sweep waits it out;

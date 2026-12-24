@@ -7,7 +7,8 @@ The browser keeps a random visitor id for its tab (``?v=`` on ``/ws`` and ``/api
 WebSocket) keeps the visitor's knobs, and the stage views (``/api``) read the same session the stream shows. One
 visitor's knob never changes another's view. ``make(vid)`` builds an app (``factory``, ``control``,
 ``next_run``, ``api``, ``close``); at most ``max_visitors`` apps live at once, each with at most ``max_streams``
-open streams. A visitor with no open stream is evicted when idle past ``idle_s`` or when a new visitor needs the
+open streams: a further one of the same visitor (a reload, a dropped connection the server has not noticed yet) closes
+its own oldest and takes that place once it is free, so the limit holds at every moment. A visitor with no open stream is evicted when idle past ``idle_s`` or when a new visitor needs the
 room; when every app has an open stream a new visitor is refused with ``refusal()``, which carries the cap (the page
 says so and retries by itself). When a visitor's last stream closes, its app's ``cancel`` (when it has one) stops the
 run it computes ahead; closing an app (``close``) cancels it first. Knob changes are limited to ``max_sets`` per
@@ -36,12 +37,14 @@ VID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 BUSY = "All {cap} places are in use"     # the page adds its retry countdown
 SLOW = "too many changes at once; wait a few seconds"
 RUNNING = "the last change is still running; wait for it"
-PEER = "this address already holds {n} places"
+PEER = "Your network address already has {n} pages open here: close one"
+OWN = "your last page here is still closing"      # no place count: the visitor waits for itself alone
 EXPIRED = "session expired: this session's {min} minutes are up"
 
 
 class Visitors:
     SESSION_S = 1200.0    # a visitor session's lifetime, the deployed default
+    OWN_WAIT_S = 5.0      # how long a visitor's new stream waits for its own old one to end
     MAX_SETS = 5          # knob changes and chain-running POSTs per ``per_s`` per visitor, the deployed default
     def __init__(self, make: Callable[[str], object], max_visitors: int = 8, max_streams: int = 2,
                  idle_s: float = 600.0, max_sets: int = MAX_SETS, per_s: float = 10.0, session_s: float = SESSION_S,
@@ -51,6 +54,7 @@ class Visitors:
         self.session_s, self.max_per_peer = session_s, max_per_peer
         self.idle_s, self.max_sets, self.per_s = idle_s, max_sets, per_s
         self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)    # a stream ended, or can be closed now
         self.apps: dict[str, dict] = {}     # vid -> {"app", "streams", "seen", "sets"}
         self.born: dict[str, float] = {}    # peer -> its session's start, while it lasts (the age follows the peer)
 
@@ -67,8 +71,10 @@ class Visitors:
             if v is not None and now - v["born"] >= self.session_s:
                 return self.expired()
             crowded = self._crowded(peer, None)
+            if v is not None and not crowded:             # known and with room for it: only its own streams stood in the way
+                return {"state": "busy", "message": OWN}
         msg = PEER.format(n=self.max_per_peer) if crowded else BUSY.format(cap=self.max_visitors)
-        return {"state": "busy", "message": msg, "max_visitors": self.max_visitors}
+        return {"state": "busy", "message": msg, "max_visitors": self.max_visitors, **({"own": True} if crowded else {})}
 
     def expired(self) -> dict:
         """What a stream is told when its session's lifetime is up (the page offers a new session)."""
@@ -121,6 +127,7 @@ class Visitors:
         """The visitor's app with one more open stream, or None (busy, too many streams of this visitor or of its
         ``peer``, or its session's lifetime is up)."""
         now = time.monotonic()
+        self._own_place(vid, now)
         with self.lock:
             closing = self._evict(now, vid not in self.apps)
             v = self.apps.get(vid)
@@ -131,7 +138,7 @@ class Visitors:
                 if v is None:
                     v = self.apps[vid] = {"app": None, "streams": 0, "seen": now, "sets": deque(),
                                           "build": threading.Lock(), "born": self._born(peer, now), "peer": peer,
-                                          "gone": threading.Event(), "slot": threading.Lock()}
+                                          "gone": threading.Event(), "slot": threading.Lock(), "open": [], "asked": 0}
                 v["streams"] += 1
                 v["seen"] = now
         self._close(closing)
@@ -146,13 +153,46 @@ class Visitors:
                     raise
         return v["app"]
 
-    def release(self, vid: str) -> None:
+    def _own_place(self, vid: str, now: float) -> None:
+        """Where ``vid`` streams at its limit: close its oldest stream (one that ``opened``) and wait until its place is
+        free, at most ``OWN_WAIT_S``. One that has ``max_streams`` newer ones behind it gives up at once: its page has gone."""
+        end = now + self.OWN_WAIT_S
+        with self.lock:
+            v = self.apps.get(vid)
+            if v is None:
+                return
+            v["asked"] += 1
+            mine = v["asked"]
+        while True:
+            with self.lock:
+                left = end - time.monotonic()
+                if (self.apps.get(vid) is not v or v["streams"] < self.max_streams or left <= 0
+                        or v["asked"] - mine >= self.max_streams or now - v["born"] >= self.session_s):
+                    return
+                old = next((s for s in v["open"] if not s["closing"]), None)
+                if old is None or v["streams"] - sum(s["closing"] for s in v["open"]) < self.max_streams:
+                    self.changed.wait(left)
+                    continue
+                old["closing"] = True
+            old["close"]()
+
+    def opened(self, vid: str, close: Callable[[], None]) -> None:
+        """The stream just acquired can be ended by ``close``, should a newer one of its visitor need its place."""
+        with self.lock:
+            v = self.apps.get(vid)
+            if v is not None:
+                v["open"].append({"close": close, "closing": False})
+                self.changed.notify_all()
+
+    def release(self, vid: str, close: Callable[[], None] | None = None) -> None:
         """One stream of the visitor closed; with its last, the app stops computing (``cancel``) until it streams again."""
         with self.lock:
             v = self.apps.get(vid)
             if v is None:
                 return
             v["streams"] = max(0, v["streams"] - 1)
+            v["open"] = [s for s in v["open"] if s["close"] is not close]
+            self.changed.notify_all()
             v["seen"] = time.monotonic()
             idle = v["streams"] == 0
         stop = getattr(v["app"], "cancel", None) if idle else None
@@ -183,13 +223,13 @@ class Visitors:
             if v is None:
                 return False, {"state": "refused", "message": "the session ended: reload the page"}
             if not v["slot"].acquire(blocking=False):
-                return False, {"state": "refused", "message": RUNNING}
+                return False, {"state": "refused", "message": RUNNING, "later": True}
             sets = v["sets"]
             while sets and now - sets[0] > self.per_s:
                 sets.popleft()
             if len(sets) >= self.max_sets:
                 v["slot"].release()
-                return False, {"state": "refused", "message": SLOW}
+                return False, {"state": "refused", "message": SLOW, "later": True}
             sets.append(now)
         try:
             with CX.scope(CX.AnyOf(v["gone"], gone)):

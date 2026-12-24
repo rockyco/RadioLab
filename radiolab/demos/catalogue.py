@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 AlgoSilicon Ltd
 """The demos this package holds: one entry per profile, the one list that a page's Demo menu, the profile contract test
-and a deployment read. A new demo (5G NR next) adds its entry here; nothing else in the neutral core names it.
+and a deployment read. A new demo adds its entry here; nothing else in the neutral core names it.
 
     DEMOS          the entries, each {id, title, summary, profile, serve}: ``profile`` is the flow.Live subclass
                    ("module:Class"), whose ``DEMO`` is the entry's id; ``serve`` the module whose ``serve`` command

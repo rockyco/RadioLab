@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 AlgoSilicon Ltd
 """The fault sweep, for tests/ui_audit.py and tests/ui_sweep.py: every knob of every block the session header names,
-set through its own control, and after each set seven invariants of the page checked, each a named check
+set through its own control, and after each set eight invariants of the page checked, each a named check
 "[sweep] <block>/<knob> <invariant>: <what was seen>" (quick: the state is the knob, the value set in the detail;
 full: "<block>/<knob>=<choice>"):
 
@@ -13,14 +13,14 @@ full: "<block>/<knob>=<choice>"):
 4. layout     at each width: no sideways page scroll, no element past its (unclipped) parent, every panel row full,
               no empty band between rows, no text clipped by its box
 5. knob       the server echoes the set (not refused), the header's knob value and the widget show the new value, and
-              some view's data moves past its own spread before the set; a knob whose effect needs a condition names
-              it in the header, ``"effect_when": {"<block>/<knob>": value, ...}`` (``views/<knob>``: a view setting):
-              the sweep sets those first, measures the before-window there, sets the knob, then puts them back.
-              a view setting whose views keep an average (a knob's ``"memory"``) is judged on both sides once the
-              average has settled, its length derived from the header's values (_settle)
-              quick: a number that moves nothing at one step is measured again at its farther bound, then put back
-6. console    no JavaScript error, unhandled rejection or console.error, attributed to the set that raised it
-7. gallery    a PNG of the whole page after each set at each width, and index.html, a contact sheet, under ``out``
+              some view's data differs between the two values, packet by packet, in runs of the same seed read twice
+              each (ui_audit_exact), at or after the knob's block; a knob whose effect needs a condition names it in
+              the header, ``"effect_when": {"<block>/<knob>": value, ...}`` (``views/<knob>``: a view setting): the
+              sweep sets those first, then the knob, then puts them back
+              quick: a number that changes nothing at one step is measured again at its farther bound, then put back
+6. status     "live" only over a board session followed as it runs, never over a computed, stored or recorded run
+7. console    no JavaScript error, unhandled rejection or console.error, attributed to the set that raised it
+8. gallery    a PNG of the whole page after each set at each width, and index.html, a contact sheet, under ``out``
 
 Nothing here names a block, knob, view or demo: they are read from the session header (S.spec, S.knobs, S.viewKnobs)
 and the page, so another demo is swept unchanged. ``quick`` sets each knob once, to its first choice other than the
@@ -30,17 +30,17 @@ import base64, html, json, math, re, time
 from pathlib import Path
 
 from audit_instance import RESULTS
+from ui_audit_exact import Reader
 
 OPEN = Path(__file__).with_name("ui_sweep_open.json")   # known-open page faults: printed as FAIL, listed, not counted
 WIDTHS = ((1280, 900, False), (390, 844, True))   # the first is the one liveness is sampled at
-PIC_FLOOR, PIC_REL = 2.0, 0.15                       # a picture move: grey levels past twice its own spread; a texture change
 PACKETS = 3                                         # the liveness window, in packets that arrived
 
 PAGE_JS = r"""
 window.__sw || (window.__sw = (() => {
   const fnv = (s, h = 2166136261) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   const fnvb = (u, h = 2166136261) => { for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 16777619); } return h >>> 0; };
-  const msgs = [], statuses = [], last = {};
+  const msgs = [], statuses = [], last = {}, reading = {on: false}, runs = [];   // on: runs are read, recorded and not drawn (ui_audit_exact)
   const leaves = (o, p, num, str) => {
     if (o == null) return;
     if (typeof o === 'number') num[p] = o;
@@ -51,7 +51,8 @@ window.__sw || (window.__sw = (() => {
   const h0 = handle;
   handle = function (h, body) {
     try {
-      if (h.view === 'status') statuses.push({t: performance.now(), state: h.state, message: h.message || ''});
+      if (h.view === 'status') statuses.push({t: performance.now(), state: h.state, message: h.message || '', later: !!h.later});
+      else if (h.view === 'session') { if (reading.on) runs.push({after: statuses.length, ms: []}); }
       else if (h.view !== 'session') {
         const {packet, ...rest} = h, num = {}, str = {};       // packet: the arrival counter, not the data
         const {t: stamp, ...data} = rest;                     // t: the stream time it was sent at, not the data
@@ -70,7 +71,9 @@ window.__sw || (window.__sw = (() => {
             if (prev && prev.length === body.length) { for (let i = 0; i < body.length; i++) { const x = Math.abs(body[i] - prev[i]); if (Number.isFinite(x)) d += x; } num['body.delta'] = d / body.length; }
             last[kv] = body.slice(); }
         }
-        msgs.push({t: performance.now(), block: h.block == null ? '?' : h.block, view: h.view, series: h.series == null ? null : String(h.series), packet, key: (fnv(JSON.stringify(data)) ^ dh) >>> 0, num, str});
+        const key = (fnv(JSON.stringify(data)) ^ dh) >>> 0, block = h.block == null ? '?' : h.block, series = h.series == null ? null : String(h.series);
+        if (reading.on && packet != null) { if (runs.length) runs[runs.length - 1].ms.push({block, view: h.view, series, packet, key}); return; }
+        msgs.push({t: performance.now(), block, view: h.view, series, packet, key, num, str});
         if (msgs.length > 6000) msgs.splice(0, 2000);
       }
     } catch (e) { (window.__errs ||= []).push('sweep hook: ' + e); }
@@ -96,21 +99,6 @@ window.__sw || (window.__sw = (() => {
     const s = cs.length ? cs.reduce((h, c) => fnv(c.width && c.height ? c.toDataURL() : 'empty', h), fnv(txt))
       : fnv(txt + '|' + p.querySelectorAll('*').length);
     return [pid(p), p.dataset.block || '?', p.dataset.view || '?', s >>> 0]; }); }
-  // the shape of what each canvas shows, a view's or a node glance's: colour changes along its middle column and row
-  function feats() { const out = {}, cvs = [...panels().flatMap((p) => [...p.querySelectorAll('canvas')].map((c, i) => [pid(p) + '#' + i, c])),
-      ...[...document.querySelectorAll('#graphview .node')].flatMap((n) => [...n.querySelectorAll('canvas')].map((c, i) => ['node:' + n.dataset.block + '#' + i, c]))];
-    for (const [id, c] of cvs) { if (!vis(c) || !c.width || !c.height) continue; const g = c.getContext('2d'); if (!g) continue;
-      const run = (d) => { let n = 0; for (let i = 4; i < d.length; i += 4) if (d[i] !== d[i - 4] || d[i + 1] !== d[i - 3] || d[i + 2] !== d[i - 2]) n++; return n; };
-      out[id] = [run(g.getImageData(c.width >> 1, 0, 1, c.height).data), run(g.getImageData(0, c.height >> 1, c.width, 1).data),
-                 id.startsWith('node:') ? null : id.split('#')[0].split('.').slice(1).join('.'), pic(c)]; }
-    return out; }
-  // the whole picture, area-averaged down to PIC x PIC grey levels (over white where it is transparent): what it shows
-  const PIC = 32, small = document.createElement('canvas'); small.width = small.height = PIC;
-  function pic(c) { const g = small.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#fff'; g.fillRect(0, 0, PIC, PIC);
-    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, PIC, PIC);
-    const d = g.getImageData(0, 0, PIC, PIC).data, out = new Array(PIC * PIC);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]);
-    return out; }
   function blank() { const out = [];
     for (const p of panels()) { const id = pid(p), cs = [...p.querySelectorAll('canvas')].filter(vis);
       for (const c of cs) {
@@ -133,7 +121,7 @@ window.__sw || (window.__sw = (() => {
       if (run != null) items.push([pid(p), 'run', null, null, +run]); }
     const st = (document.querySelector('#status') || {}).textContent || '';
     return {items, seq: S.header ? S.header.seq : 0, packet_s: S.header ? S.header.packet_s : null,
-            thr: (document.querySelector('#throughput') || {}).textContent || '', packet: +((st.match(/packet (\d+)/) || [])[1] ?? -1)}; }
+            thr: (document.querySelector('#throughput') || {}).textContent || '', packet: +((st.match(/(?:packet|slot) (\d+)/) || [])[1] ?? -1)}; }
   function layout() { const out = [], W = document.documentElement.clientWidth, past = [], clip = [];
     if (document.documentElement.scrollWidth > W + 1) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${W} px`);
     for (const e of document.body.querySelectorAll('*')) {
@@ -169,7 +157,7 @@ window.__sw || (window.__sw = (() => {
       });
     }
     return out; }
-  return {msgs, statuses, sig, rewrites, feats, blank, counters, layout, now: () => performance.now()};
+  return {msgs, reading, runs, statuses, sig, rewrites, blank, counters, layout, now: () => performance.now()};
 })(), true);
 if (!window.__swErr) { window.__swErr = 1; window.__errs ||= [];
   window.addEventListener('error', (e) => window.__errs.push(String(e.message)));
@@ -356,156 +344,16 @@ def _far(k):
     return int(x) if k["type"] == "int" else x
 
 
-def _shift(x0, x1):
-    """A mean moved past 3 standard deviations of both samples (a constant moved at all), or the two samples apart:
-    every value after on one side of every value before, by more than their two standard deviations (a sample that
-    alternates between two levels has a wide deviation, though a set moved all of it past its range)."""
-    m0, m1 = sum(x0) / len(x0), sum(x1) / len(x1)
-    sd = lambda xs, mu: math.sqrt(sum((x - mu) ** 2 for x in xs) / max(1, len(xs) - 1))
-    s = sd(x0, m0) + sd(x1, m1)
-    apart = max(min(x0) - max(x1), min(x1) - max(x0)) > s > 0
-    return apart or abs(m1 - m0) > 3 * s + 1e-9 * max(1.0, abs(m0), abs(m1)), m0, m1
+RECORDED = re.compile(r"\b(stored|recorded|replayed|beforehand|computed)\b", re.I)    # a run's own label saying it is not live
 
 
-MEMORY = {"count": lambda v: v, "forgetting": lambda v: 1.0 / (1.0 - v) if v < 1 else math.inf}
-
-
-def _value(spec, key):
-    """The header ``spec``'s value of ``<block>/<knob>`` (``views/<knob>``: a view setting), or None."""
-    blk, _, name = key.partition("/")
-    ks = spec["views"] if blk == "views" else next((b["knobs"] for b in spec["blocks"] if b["name"] == blk), [])
-    return next((x["value"] for x in ks if x["name"] == name), None)
-
-
-def _settle(spec, views):
-    """The packets the averages over ``views`` take to settle at the header ``spec``'s values: the largest of the
-    knobs that declare a ``memory`` over any of them (MEMORY: ``count``, the packets averaged; ``forgetting``, about
-    1/(1 - value) packets) and whose effect_when holds there; 0 when none does."""
-    n = 0.0
-    for k in spec["views"] + [x for b in spec["blocks"] for x in b["knobs"]]:
-        f, v = MEMORY.get(k.get("memory")), _num(k.get("value"))
-        if f is None or v is None or not set(k.get("views") or ()) & set(views):
-            continue
-        if all(_same(_value(spec, key), cv) for key, cv in (k.get("effect_when") or {}).items()):
-            n = max(n, f(v))
-    return math.ceil(n - 1e-9) if math.isfinite(n) else 0
-
-
-def _runs(ms):
-    """The packet counts of the complete runs in ``ms``: a run ends where the packet index falls back."""
-    out, seen, last = [], set(), None
-    for m in ms:
-        p = m["packet"]
-        if p is None:
-            continue
-        if last is not None and p < last and seen:
-            out.append(len(seen)); seen = set()
-        seen.add(p); last = p
-    return out[1:]                                  # the first may have begun before the record did
-
-
-def _pictures_moved(f0, f1, views=None, skip=()):
-    """A canvas's whole picture (``f[cid][3]``: PIC x PIC grey levels) moved past its own spread before the set, or "".
-    ``views``: the knob's declared views, the only canvases judged; else every canvas but those of ``skip`` (the
-    "<block>.<view>" panels whose data accumulates, restarted by any set). Two measures, each against the before-window's own variation:
-    where it is (the after picture nearest any before picture is farther from it than twice the before pictures lie
-    apart, plus PIC_FLOOR grey levels) and its texture (the mean grey step between neighbours, down and across, moved
-    past 3 standard deviations of both samples and by PIC_REL of its level: a smoothing that keeps the place)."""
-    dist = lambda a, b: sum(abs(x - y) for x, y in zip(a, b)) / len(a)
-    def texture(p):
-        n = int(round(math.sqrt(len(p))))
-        return (sum(abs(p[i + n] - p[i]) for i in range(len(p) - n)) / (len(p) - n),
-                sum(abs(p[i + 1] - p[i]) for i in range(len(p) - 1) if (i + 1) % n) / (len(p) - n))
-    for cid in sorted({k for f in f0 for k in f} & {k for f in f1 for k in f}):
-        view = next(f[cid][2] for f in f0 + f1 if cid in f)
-        if (view not in views) if views is not None else (cid.split("#")[0] in skip):
-            continue
-        p0 = [f[cid][3] for f in f0 if cid in f and f[cid][3]]
-        p1 = [f[cid][3] for f in f1 if cid in f and f[cid][3]]
-        if not p0 or not p1:
-            continue
-        own = max([dist(a, b) for i, a in enumerate(p0) for b in p0[i + 1:]] or [0.0])
-        gap = min(dist(a, b) for a in p1 for b in p0)
-        if gap > 2 * own + PIC_FLOOR:
-            return f"{cid} picture: {gap:.1f} grey levels from the nearest before, which lie {own:.1f} apart"
-        t0, t1 = [texture(p) for p in p0], [texture(p) for p in p1]
-        for i, axis in enumerate(("down", "across")):
-            moved, m0, m1 = _shift([t[i] for t in t0], [t[i] for t in t1])
-            if moved and abs(m1 - m0) >= PIC_REL * max(m0, m1, 1.0):
-                return f"{cid} picture texture {axis}: {m0:.2f} -> {m1:.2f} grey levels a step"
-    return ""
-
-
-def _spread_moved(w0, w1, f0=(), f1=(), views=None, settled=()):
-    """What moved past its own spread from before a set to after it, or "": a view that came or went, a text field
-    constant before taking a value it never had, a number's mean (its body's level, roughness, frame-to-frame change),
-    a canvas's shape (``f0``, ``f1``: colour changes along its middle column and row, of views and node glances) or its
-    whole picture (_pictures_moved). A knob that declares ``views`` (the header's) is judged on those views alone: a
-    move elsewhere is not its effect. A view holding a count that only grows (an accumulation, restarted by every set)
-    is not evidence by its numbers; its picture is, for a knob that names it. ``settled``: views an average the header
-    declares (a ``memory`` knob over them, _settle) was waited out on: their level drifting one way is the average
-    sliding (a running mean over 16 packets moves a little each packet, often in one direction for five or more), not
-    a count, so they are judged on their numbers. Measured 2026-12-15, views/averaging=16 from 2: tx.spectrum's mean
-    rose -22.079 .. -21.953 over 5 packets and hid its frame-to-frame change falling 2.28 -> 0.23. A view sending
-    several series a packet (channel.spectrum: in, out) is judged per series on its numbers: mixed, the two levels
-    made one wide spread that hid a move of either."""
-    if views is not None:
-        w0, w1 = [m for m in w0 if m["view"] in views], [m for m in w1 if m["view"] in views]
-    def by_view(ms):
-        d = {}
-        for m in ms:
-            d.setdefault((m["block"], m["view"]), []).append(m)
-        return d
-
-    def accumulates(ms):
-        return any(len(xs) >= 3 and all(b > a for a, b in zip(xs, xs[1:]))
-                   for p in {p for m in ms for p in m["num"]} for xs in [[m["num"][p] for m in ms if m["num"].get(p) is not None]])
-    a, b = by_view(w0), by_view(w1)
-    if set(a) != set(b):
-        return f"views {sorted(set(a) ^ set(b))} came or went"
-    skip = {kv for kv in a if kv[1] not in settled and (accumulates(a[kv]) or accumulates(b[kv]))}
-    for kv in a:
-        if kv in skip:
-            continue
-        s0 = {}
-        for m in a[kv]:
-            for p, x in m["str"].items():
-                s0.setdefault(p, set()).add(x)
-        for m in b[kv]:
-            for p, x in m["str"].items():
-                if len(s0.get(p, ())) == 1 and x not in s0[p]:
-                    return f"{kv[0]}.{kv[1]} {p}: {sorted(s0[p])[0]!r} -> {x!r}"
-        c0, c1 = ({}, {})                         # a field cycling a fixed set (each value at least twice) on both sides
-        for ms_, c in ((a[kv], c0), (b[kv], c1)):
-            for m in ms_:
-                for p, x in m["str"].items():
-                    c.setdefault(p, {}).setdefault(x, 0)
-                    c[p][x] += 1
-        for p in sorted(set(c0) & set(c1)):
-            if min(c0[p].values()) >= 2 and min(c1[p].values()) >= 2 and set(c0[p]) != set(c1[p]):
-                return f"{kv[0]}.{kv[1]} {p}: {sorted(c0[p])} -> {sorted(c1[p])}"
-        series = lambda ms_, s: [m for m in ms_ if m.get("series") == s]    # numbers: each series against its own
-        for s in sorted({m.get("series") for m in a[kv]} & {m.get("series") for m in b[kv]}, key=str):
-            sa, sb, tag = series(a[kv], s), series(b[kv], s), "" if s is None else f"#{s}"
-            for p in sorted({p for m in sa + sb for p in m["num"]}):
-                x0 = [m["num"][p] for m in sa if m["num"].get(p) is not None]
-                x1 = [m["num"][p] for m in sb if m["num"].get(p) is not None]
-                if not x0 or not x1:
-                    if p != "body.delta":                 # needs two same-length bodies in a row
-                        return f"{kv[0]}.{kv[1]}{tag} {p} came or went"
-                    continue
-                moved, m0, m1 = _shift(x0, x1)
-                if moved:
-                    return f"{kv[0]}.{kv[1]}{tag} {p}: mean {m0:.4g} -> {m1:.4g}"
-    for cid in sorted({k for f in f0 for k in f} & {k for f in f1 for k in f}):
-        if views is not None and next(f[cid][2] for f in f0 if cid in f) not in views:
-            continue
-        for i, axis in enumerate(("column", "row")):
-            x0, x1 = [f[cid][i] for f in f0 if cid in f], [f[cid][i] for f in f1 if cid in f]
-            moved, m0, m1 = _shift(x0, x1)
-            if moved and abs(m1 - m0) >= max(2, PIC_REL * max(m0, m1)):
-                return f"{cid} colour changes along its middle {axis}: {m0:.1f} -> {m1:.1f}"
-    return _pictures_moved(list(f0), list(f1), views, {f"{b}.{v}" for b, v in skip})
+def false_live(status, backend, label):
+    """[what is wrong]: a status line saying "live" over a run that was computed first or made earlier."""
+    if not re.search(r"\blive\b", status, re.I):
+        return []
+    if backend != "board":
+        return [f"the status says {status!r} over the {backend} backend, whose run is computed first and then played"]
+    return [f"the status says {status!r} over a run labelled {label[:80]!r}"] if RECORDED.search(label) else []
 
 
 class Sweep:
@@ -539,7 +387,7 @@ class Sweep:
     def live(self, t=120):
         end = time.monotonic() + t
         while time.monotonic() < end:
-            if (self.js("(document.querySelector('#status') || {}).textContent || ''") or "").startswith(("live", "replay")):
+            if (self.js("(document.querySelector('#status') || {}).textContent || ''") or "").startswith(("live", "computed", "replay")):
                 return True
             time.sleep(0.3)
         return False
@@ -554,16 +402,6 @@ class Sweep:
                                   "backends: [...document.querySelectorAll('#backend option')].filter((o) => !o.disabled).map((o) => o.value), "
                                   "backend: S.header ? S.header.backend : null, sel: S.sel})"))
 
-    def await_packets(self, n, t0):
-        """Wait, bounded, until ``n`` packets arrived after page time ``t0``; the count that did."""
-        ps = self.js("S.header && S.header.packet_s") or 0.25
-        count = (f"(() => {{ let n = 0, p = null; for (const m of __sw.msgs) if (m.t >= {t0} && m.packet != null && "
-                 f"m.packet !== p) {{ n++; p = m.packet; }} return n; }})()")
-        end, got = time.monotonic() + 60 + 4 * n * ps, 0
-        while time.monotonic() < end and (got := self.js(count)) < n:
-            time.sleep(max(0.25, ps / 2))
-        return got
-
     def msgs_since(self, t0):
         return json.loads(self.js(f"JSON.stringify(__sw.msgs.filter((m) => m.t >= {t0}))"))
 
@@ -576,18 +414,18 @@ class Sweep:
         wait = time.monotonic() + 120             # a set re-runs the chain first (14 s here, longer on a loaded host):
         while time.monotonic() < wait and not self.js(first):     # the window opens with the run's first packet
             time.sleep(0.5)
+        self.sampled = self.js("__sw.now()")                      # liveness: what arrived before the first look is behind it
         sigs, cnts, end = [self.js("__sw.sig()")], [self.js("__sw.counters()")], time.monotonic() + max(25.0, 12 * ps)
-        fts = [self.js("__sw.feats()")]
         r0 = self.js("__sw.rewrites()")
         while time.monotonic() < end:
             time.sleep(max(0.25, ps / 2))
-            sigs.append(self.js("__sw.sig()")); cnts.append(self.js("__sw.counters()")); fts.append(self.js("__sw.feats()"))
+            sigs.append(self.js("__sw.sig()")); cnts.append(self.js("__sw.counters()"))
             got = self.js(f"new Set(__sw.msgs.filter((m) => m.t >= {t0} && m.packet != null).map((m) => m.packet)).size")
             if got > PACKETS:
                 break
         time.sleep(max(0.3, ps)); sigs.append(self.js("__sw.sig()"))
         self.rewrites = (r0, self.js("__sw.rewrites()"))          # the text panels the page rewrote in the window
-        return t0, sigs, cnts, self.msgs_since(t0), fts
+        return t0, sigs, cnts, self.msgs_since(t0)
 
     def liveness(self, label, sigs, ms):
         problems, static, n_pk = [], [], len({m["packet"] for m in ms if m["packet"] is not None})
@@ -600,7 +438,9 @@ class Sweep:
             if len(seen) > 1:
                 continue
             mine = [m for m in ms if m["view"] == view and m["block"] in (blk, "?")]
-            keys = {m["key"] for m in mine}
+            since = getattr(self, "sampled", None)          # data drawn before the first look could change nothing after it:
+            before = [m for m in mine if since is not None and m["t"] < since]           # only its last message counts
+            keys = {m["key"] for m in mine[max(0, len(before) - 1):]}
             empty = [m for m in mine[-2:] if m["num"].get("shape[0]") == 0]
             if len(keys) > 1 and len(empty) == 2 == len(mine[-2:]):
                 static.append(f"{pid} static by its data (its last messages are empty)")
@@ -615,6 +455,12 @@ class Sweep:
             elif mine:
                 static.append(f"{pid} static by its data ({len(mine)} identical messages)")
         self.check(label, "liveness", problems, "; ".join(static) or f"{len(sigs[0])} panel(s) redrew over {n_pk} packets")
+
+    def status(self, label):
+        """The status word against what the page itself shows: the backend picked and the run's own label."""
+        st, be, said = json.loads(self.js("JSON.stringify([document.querySelector('#status').textContent, S.header.backend, "
+                                          "document.querySelector('#run-label').textContent])"))
+        self.check(label, "status", false_live(st, be, said), st)
 
     def counters(self, label, cnts):
         problems, last = [], {}
@@ -645,9 +491,10 @@ class Sweep:
         """Every check of the page as it is now; the PNG at each width; the console since the last state."""
         self.cur_findings, shots = [], []
         self.metrics(*WIDTHS[0])
-        t0, sigs, cnts, ms, fts = self.window()
+        t0, sigs, cnts, ms = self.window()
         self.liveness(label, sigs, ms)
         self.check(label, "blank", self.js("__sw.blank()"))
+        self.status(label)
         self.counters(label, cnts)
         for w, h, mobile in WIDTHS:
             self.metrics(w, h, mobile)
@@ -660,7 +507,6 @@ class Sweep:
         self.errs_seen += len(errs)
         self.check(label, "console", [e[:160] for e in errs])
         self.shots.append((label, shots, list(self.cur_findings)))
-        return t0, ms, fts
 
     def shot(self, label, w):
         m = self.call("Page.getLayoutMetrics")
@@ -701,16 +547,10 @@ class Sweep:
         kk = next((x for b in spec["blocks"] if b["name"] == blk for x in b["knobs"] if x["name"] == name), None)
         return blk, (f"{blk} stage: {kk['stage']}" if kk and kk.get("stage") else f"{blk} knobs"), kk
 
-    def set(self, block, group, k, value, w0, label, f0=(), far=None, fresh=True):
-        """Set ``k`` to ``value`` through its control; the knob invariant, then the state's. A view setting whose views
-        keep an average (_settle) is judged in the steady state on both sides: the before-window taken once the
-        average at the values before has settled (``fresh``; the farther-bound look keeps the first look's), the
-        after-window once the longer of the two settles has passed since the server's answer."""
-        name = k["name"]
-        n0 = _settle(self.spec(), k["views"]) if k.get("views") else 0
-        if n0 and fresh:
-            self.await_packets(n0, self.js("__sw.now()"))
-            _, _, _, w0, f0 = self.window()
+    def set(self, block, group, k, value, label, far=None):
+        """Set ``k`` to ``value`` through its control; the state's checks, then what it changed (ui_audit_exact): the
+        runs at the value before and at this one, on the views at or after its block."""
+        name, was = k["name"], k["value"]
         n_st = self.js("__sw.statuses.length")
         found = self.js(WIDGET_JS + f"(() => {{ const w = __w({json.dumps(group)}, {json.dumps(name)}); if (!w) return false;"
                         f" __wset(w, {json.dumps(_wval(value))}); return true; }})()")
@@ -718,7 +558,7 @@ class Sweep:
             self.cur_findings = []
             self.check(label, "knob", [f"no control for {group}/{name} on screen"])
             return None
-        t_set, echo, end = self.js("__sw.now()"), None, time.monotonic() + 150
+        echo, end = None, time.monotonic() + 150
         while time.monotonic() < end:
             st = self.js(f"__sw.statuses.slice({n_st}).filter((s) => s.state !== 'processing')")
             if st:
@@ -726,8 +566,7 @@ class Sweep:
                 break
             time.sleep(0.4)
         self.live(); time.sleep(0.5)
-        t_echo = self.js("__sw.now()")
-        t0, ms, fts = self.state(label)
+        self.state(label)
         problems = []
         if echo is None:
             problems.append("no answer from the server to the set")
@@ -745,37 +584,24 @@ class Sweep:
                                  or (isinstance(value, bool) and str(shown).lower() == str(value).lower())):
             problems.append(f"the control shows {shown!r}, not {value!r}")
         views = (hk or k).get("views")                # the views it shapes: judged there alone
-        settled = set(views) if views and _settle(spec, views) else set()     # an average over them, waited out
-        n1 = max(n0, _settle(spec, views)) if views else 0
-        if n1:                                        # an average: judged once it has settled at the values after
-            got = self.await_packets(n1, t_echo)
-            _, _, _, ms, fts = self.window()
-        moved = (_spread_moved(w0, [m for m in ms if m["t"] >= t_echo], f0, fts, views, settled) if w0
-                 else "no window before")
-        if n1 and moved:
-            moved = f"settled over {got} packets (>= {n1}): {moved}"
-        if not moved and views is None:                                 # a run's shape (never for a view setting: an unrelated run change is no effect of it): wait out two run boundaries, then count its packets
-            end = time.monotonic() + 60
-            while time.monotonic() < end and len(_runs(self.msgs_since(t_echo))) < 1:
-                time.sleep(1)
-            r0, r1 = _runs(self.msgs_since(0)) , _runs(self.msgs_since(t_echo))
-            r0 = _runs([m for m in self.msgs_since(0) if m["t"] < t_set])
-            if r0 and r1 and r0[-1] != r1[-1]:
-                moved = f"a run's packets: {r0[-1]} -> {r1[-1]}"
-        if not moved and far is not None and not problems:   # one step below the noise: the farther bound decides
-            self.check(label, "knob", [], f"echo {echo['message'][:60]!r}; nothing moved at one step: measured at {far}")
-            self.set(block, group, {**k, "value": value}, far, w0, label + FAR, f0, fresh=False)
-            self.put(block, group, name, value)
-            _, _, _, ms2, ft2 = self.window()
-            return ms2, ft2
-        if not moved:
-            problems.append(("no view's data moved past its spread before the set" if views is None else
-                             f"nothing of its views {views} moved past its spread before the set") +
-                            (f" (under its effect_when {k['effect_when']})" if k.get("effect_when") else ""))
+        moved, loose = "", []
+        if not problems:
+            moved, loose, why = self.reader.judge("views" if group == "view settings" else block, name, was, value, views)
+            if why:
+                problems.append(f"not measured: {why}")
+            elif not moved and far is not None:       # one step changes no bit of it: the farther bound decides
+                self.check(label, "knob", [], f"echo {echo['message'][:60]!r}; nothing changed at one step: measured at {far}")
+                self.set(block, group, {**k, "value": value}, far, label + FAR)
+                self.put(block, group, name, value)
+                return
+            elif not moved:
+                problems.append(("shows nothing: every view at or after its block is the same at both values" if views is None else
+                                 f"shows nothing: its views {views} are the same at both values")
+                                + (f" (they differ, but not the same way twice: {', '.join(loose)})" if loose else "")
+                                + (f" (under its effect_when {k['effect_when']})" if k.get("effect_when") else ""))
         before = len(self.cur_findings)
-        self.check(label, "knob", problems, f"set to {value}: " + (f"echo {echo['message'][:60]!r}; {moved}" if echo else str(moved)))
+        self.check(label, "knob", problems, f"{was} -> {value}: " + (f"echo {echo['message'][:60]!r}; {moved}" if echo else str(moved)))
         self.shots[-1] = (self.shots[-1][0], self.shots[-1][1], self.shots[-1][2] + self.cur_findings[before:])
-        return [m for m in ms if m["t"] >= t_echo], fts
 
     # -- the sweep --------------------------------------------------------------------------------------------------
     def switch(self, be):
@@ -836,15 +662,16 @@ class Sweep:
         spec = self.spec()
         tag = f"{be}:" if self.full else ""
         blocks = [b for b in spec["blocks"] if not self.only or b["name"] in self.only]
+        self.reader = Reader(self.js, spec)
         plain = self.plain = next((b["name"] for b in spec["blocks"] if not b["note"]), None)
         for b in blocks + ([{"name": plain, "views_knobs": True}] if plain and (not self.only or "views" in self.only) else []):
             name = b["name"]
             self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.8)
             if b.get("views_knobs"):
                 knobs, group, owner = self.spec()["views"], "view settings", "views"
-                _, w0, f0 = self.state(f"{tag}views/*=as loaded")
+                self.state(f"{tag}views/*=as loaded")
             else:
-                _, w0, f0 = self.state(f"{tag}{name}/*=as loaded")
+                self.state(f"{tag}{name}/*=as loaded")
                 knobs, owner = next((x["knobs"] for x in self.spec()["blocks"] if x["name"] == name), []), name
                 group = None
             restore = []                              # quick: the block's knobs put back as loaded when it is done
@@ -859,7 +686,6 @@ class Sweep:
                     if shows != name:                     # the before-window is of the block the set is judged on
                         name = shows
                         self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.8)
-                        _, _, _, w0, f0 = self.window()
                 g = group or (f"{name} stage: {k0['stage']}" if k0.get("stage") else f"{name} knobs")
                 vals = _choices(k0, self.full, spec["backends"])
                 if not vals:
@@ -878,23 +704,17 @@ class Sweep:
                     undo.append((cb, cg, ck["name"], ck["value"]))
                 if undo:
                     self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.3)
-                    _, _, _, w0, f0 = self.window()
                 for v in vals:
                     self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.3)
-                    got = self.set(name, g, k0, v, w0, _state_label(tag, owner, k0["name"], v, self.full), f0,
-                                   None if self.full else _far(k0))
-                    if got:
-                        w0, f0 = got
+                    self.set(name, g, k0, v, _state_label(tag, owner, k0["name"], v, self.full), None if self.full else _far(k0))
                 for cb, cg, ck, cv in reversed(undo):             # its condition put back: the next knob is judged alone
                     self.put(cb, cg, ck, cv)
                 if undo:
                     self.js(VISIT + f"select({json.dumps(name)})"); time.sleep(0.3)
-                    _, _, _, w0, f0 = self.window()
                 if self.full:                         # back to where it was, so each knob is judged alone
                     self.js(WIDGET_JS + f"(() => {{ const w = __w({json.dumps(g)}, {json.dumps(k0['name'])}); if (w) __wset(w, "
                             f"{json.dumps(str(k0['value']).lower() if isinstance(k0['value'], bool) else str(k0['value']))}); }})()")
                     time.sleep(1.5); self.live(); time.sleep(1)
-                    w0, f0 = self.msgs_since(self.js("__sw.now()") - 3000), ()
             for rb, rg, rk, rv in reversed(restore):  # the next block is judged on the chain as loaded, not as this one left it
                 self.put(rb, rg, rk, rv)
             if restore:

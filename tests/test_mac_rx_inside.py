@@ -26,7 +26,7 @@ from radiolab.demos.wifi_source import stage_listing
 REPO = Path(__file__).resolve().parents[1]
 IDS = ["deaggregate", "fcs_check", "address_filter", "duplicate", "ack", "reorder", "decrypt", "defragment", "amsdu_rx",
        "deliver"]
-MAC_FILES = ("radiolab/demos/wifi_media.py", "radiolab/mac80211/")      # every stage is a public model function
+MAC_FILES = ("radiolab/demos/wifi_media.py", "radiolab/flow/media.py", "radiolab/mac80211/")      # every stage is a public model function
 BAD = 1                                  # the packet whose FCS the test corrupts
 
 
@@ -38,8 +38,9 @@ def _digest(x) -> str:
 # minis re-pinned 2026-12-13 after the label pass: against aa88663 only the stage tables' words differ (row and table
 # titles as labels, e.g. "cfo.coarse_hz" -> "coarse CFO (Hz)", ": htsig" -> ": HT-SIG", and each cell as its display string, 29530.501684 ->
 # "29530.5", true -> "yes"); every series and the graph and source answers are byte-identical
+# views re-pinned 2026-12-24: against dfc268c two texts differ, an unused stage's note and "stopped at stage" ("" -> "none")
 RX_BEFORE = {"graph": "cd32f7d53db33427996e8bb100c31ef9611c78dc3c7b577cbe134ad219523224",
-             "views": "62c81a62626ce061ef02dbbb1c12722c39313f1d3bac37a0aabc56834fbc2f55",
+             "views": "ac95472acb1615f9596f3c2c84665c35f5c0eb4e30437b51d0e29ca6c7d5ba25",
              "minis": "0de855babb9a2578a63d441b81ed322d351fcdc8ddf8ed4230428a6aa928074a",
              "source": "83bc3e9d691e10af78c7cc78b66d20f2e70005958bc3e34b687cfb77dbd95867"}
 
@@ -137,6 +138,26 @@ def test_fcs_only_runs_show_the_fcs_and_say_the_rest_is_absent(rx_live):
                                        for r in fcs["grid"]["rows"])
     for sid in set(IDS) - {"fcs_check"}:
         assert list(view(rx_live, sid, 0)) == ["note"]
+
+
+def test_bytes_a_backend_keeps_are_never_nothing_decoded(tmp_path):
+    """Framed MPDUs whose bytes the backend does not return: the FCS check shows the backend's own verdicts (none where
+    it gives none), every stage that reads the bytes says they are not returned, and nothing reads as a loss."""
+    lv = Live(tmp_path)
+    assert lv.control({"cmd": "set", "block": "source", "param": "data", "value": "image"})["state"] == "ready"
+    list(lv.factory("math"))
+    said = {0: True, 1: False}
+    for f in lv.session._outputs["rx.bytes"]:
+        f.data, f.meta["withheld"] = np.zeros(0, np.uint8), "verdicts only"
+    for f in lv.session._outputs["compare.result"]:
+        f.meta["row"] = {**f.meta["row"], "fcs_ok": said.get(f.meta["packet"])}
+    fcs = view(lv, "fcs_check", 0)
+    assert [r[-1] for r in fcs["grid"]["rows"]][:3] == ["pass", "FCS mismatch", "no verdict"]
+    assert {r[1] for r in fcs["grid"]["rows"]} == {"not returned"} and "verdicts only" in fcs["note"]["text"]
+    for sid in set(IDS) - {"fcs_check", "deaggregate"}:
+        got = view(lv, sid, 0)
+        assert list(got) == ["note"] and "verdicts only" in got["note"]["text"], sid
+    assert "decoded" not in json.dumps([MI.MacInside(lv).view(0, s) for s in IDS] + [MI.MacInside(lv).minis(0)])
 
 
 def test_parse_takes_only_intact_qos_data_of_this_link():

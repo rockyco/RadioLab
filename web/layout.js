@@ -46,6 +46,8 @@ const Layout = (() => {
     const cs = getComputedStyle(p), pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) +
       parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     let w = 0;
+    const head = p.querySelector(":scope > header");      // never narrower than its own heading (the title at its longest word)
+    if (head) { const was = head.style.width; head.style.width = "min-content"; w = head.getBoundingClientRect().width; head.style.width = was; }
     for (const c of parts) {
       const was = c.style.width; c.style.width = "max-content";
       w = Math.max(w, c.getBoundingClientRect().width, parseFloat(c.dataset.full) || 0); c.style.width = was;

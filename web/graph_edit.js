@@ -226,6 +226,8 @@ const GraphEdit = (() => {
   function closePop() { $("#ge-pop").hidden = true; }
 
   function place(pop, at) {
+    // marking an edge draws the labels anew: the one that was clicked is gone, its successor stands in its place
+    if (!at.isConnected && at.dataset.edge) at = document.querySelector(`.edge-label[data-edge="${CSS.escape(at.dataset.edge)}"]`) || at;
     const s = $("section.graph").getBoundingClientRect(), r = at.getBoundingClientRect();
     pop.style.left = Math.max(0, Math.min(r.left - s.left, s.width - 310)) + "px";
     pop.style.top = (Math.min(r.bottom, r.top + 60) - s.top + 6) + "px";

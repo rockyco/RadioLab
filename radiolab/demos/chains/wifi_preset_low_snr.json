@@ -1,7 +1,7 @@
 {
  "schema": "radiolab.chain/1",
  "title": "Low SNR",
- "description": "The default chain at 14 dB SNR, near the decoding threshold of its MCS 3 packets: the constellation spreads, and over many runs an occasional packet is lost.",
+ "description": "The default chain at 14 dB SNR, near the decoding threshold of its MCS 3 packets: the constellation spreads, and a run of 12 packets may lose one or two.",
  "order": 5,
  "digest": "30343c71311e34f6a4cc3ddbe4904f717cefb15e4803426ba1a1d49b604445ce",
  "digest_open": "10e58f20aa17a7c7cafea1cded2f27e9658b7f19aea9830a46dead68ebc7dc58",

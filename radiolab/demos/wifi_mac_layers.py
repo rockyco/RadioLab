@@ -210,6 +210,10 @@ class StageBlock:
     def _run(self) -> dict:
         raise NotImplementedError
 
+    def _held(self, run: dict, stage: str, packet: int) -> str | None:
+        """Why ``stage`` cannot be shown on this backend (the bytes it reads are not returned), else None."""
+        return None
+
     def _elsewhere(self) -> str | None:
         """Why this session does not hold the packets the page shows (the streaming backend's ``stage_samples``: a
         board's packets are computed on the board, its stream leaves the session as it was), else None."""
@@ -227,6 +231,8 @@ class StageBlock:
         basis = run.get("basis", {}).get(packet, "model")
         if stage in self.NOT_FRAMED and not run["framed"]:
             views = [note(self.FCS_ONLY.format(what=self.NOT_FRAMED[stage]), basis)]
+        elif held := self._held(run, stage, packet):
+            views = [note(f"This stage reads the received bytes, and there are none to read: {held}.", basis)]
         else:
             views = getattr(self, "_" + stage)(run, packet, basis)
         return {"stage": stage, "packet": packet, "lease": "no gateway", "views": views,
@@ -243,7 +249,8 @@ class StageBlock:
                if not run["framed"]}
         for s in self.CODE:
             if s not in out:
-                out[s] = self._mini(run, s, packet)
+                out[s] = ({"kind": "text", "t": "the received bytes are not returned"} if self._held(run, s, packet)
+                          else self._mini(run, s, packet))
         return {"packet": packet, "minis": out, "rtl": {}, "held": []}
 
     def _mini(self, run, stage, packet) -> dict:

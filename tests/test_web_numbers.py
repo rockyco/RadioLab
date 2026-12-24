@@ -61,3 +61,9 @@ def test_an_absent_number_reads_as_a_dash_with_its_reason():
     text = " | ".join(got["estimates"])
     assert not re.search(r"\bNaN\b|\bundefined\b|\bnull\b", text), text
     assert "CFO: — (failed at detect)" in got["estimates"], text
+
+
+def test_a_failed_stage_reads_by_its_name():
+    from radiolab.demos.wifi import estimates
+    assert estimates({"stage_failed": "lsig"})["stage_failed"] == "L-SIG"
+    assert estimates({"stage_failed": "packet_detect"})["stage_failed"] == "packet_detect" and estimates({})["stage_failed"] is None

@@ -24,6 +24,9 @@ its session's end (close ``SESSION_EXPIRED``, sent by ``ws.Connection.close_now`
 slow peer: the page says the session expired and offers a new one), clamps the rate to ``PUBLIC_RATE_MAX``, counts
 the POSTs that run a chain against the change limit, and answers an unexpected error with ``GENERIC`` (the detail goes to the
 log); with ``trust_proxy`` a client is ``_client_key``: its proxy's ``CF-Connecting-IP`` from a loopback peer only.
+With a ``front`` (``views.front.Front``) the page introduces itself in its words and serves its share picture; with
+``moved`` (an old host name) a page asked for under that name, by the Host header alone, is answered with a temporary
+redirect to the front's site, and nothing else is: a page already open there keeps its scripts, its API and its stream.
 Every stream cuts a message's ``keep`` samples off before the browser (``protocol.strip``) and keeps them in its
 session's store (``views.slices``), marking the message ``sliced``; ``GET /api/slice`` answers a zoom from that store
 alone, rate-limited, its refusals fixed messages (a public server's session checked first, like every ``/api``).
@@ -45,12 +48,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import release
 from ..core import cancel as CX
+from . import front as F
 from . import protocol, slices, ws
 
 BODY_PATHS = ("/api/chain", "/api/chain/check", "/api/chain/preset")   # the POSTs with a body: JSON
 BODY_MAX = 64 << 10                               # its bound in bytes (a chain of at most 16 blocks is far smaller)
 
-WEB = Path(__file__).resolve().parents[2] / "web"
+_CLONE = Path(__file__).resolve().parents[2]
+WEB = _CLONE / "web" if (_CLONE / "web" / "index.html").is_file() else _CLONE / "radiolab" / "web"   # else as installed (setup.py)
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -78,6 +83,7 @@ FILES = {
 }
 PACKET_S = 0.25
 TRY_AGAIN = 1013          # the WebSocket close code of a refused visitor: try again later
+REPLACED = 4002           # the close code of a visitor's oldest stream, when a newer one of its own needs the place
 SESSION_EXPIRED = 4001    # the close code of a stream whose session's lifetime is up (the page: "session expired")
 HEADER_TIMEOUT_S = 15.0   # a request's line, headers and body must arrive within this; an open stream has no timeout
 RATE_MIN, RATE_MAX = 0.05, 1000.0
@@ -139,6 +145,18 @@ class _Over(Exception):
         self.status, self.code = status, code
 
 
+class _Asked:
+    """The backend a stream asks its runs of: the one its page picked, until that is refused (a status with ``switch``):
+    then none, which is the one that runs. A refusal is an answer, never a wish kept for later."""
+
+    def __init__(self, backend: str | None) -> None:
+        self.backend = backend
+
+    def heard(self, head: dict) -> None:
+        if head.get("view") == protocol.STATUS and head.get("state") == "refused" and head.get("switch"):
+            self.backend = None
+
+
 class _Pacer:
     """Rate and pause state, steered by the client's commands. ``public``: bounded (``check``) and errors generic."""
 
@@ -183,7 +201,8 @@ class _Pacer:
             if hold:            # the profile pinned its loop on the value set: the stream pauses there, Play goes on
                 self.paused, self.paused_at = True, self.paused_at or time.monotonic()
             self._status({"state": res.get("state", "ready"), "message": res.get("message", ""),
-                          "block": cmd.get("block"), "param": cmd.get("param"), **({"hold": True} if hold else {})})
+                          "block": cmd.get("block"), "param": cmd.get("param"), **({"hold": True} if hold else {}),
+                          **({"later": True} if res.get("later") else {})})     # refused for now: the same change may go again
             self.restart = self.restart or bool(res.get("restart"))
         elif cmd.get("cmd") == "rate":
             self.rate = _clamp_rate(cmd.get("value"), self.rate, self.top)
@@ -222,7 +241,8 @@ class _Pacer:
 
 def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Control | None = None,
            again: Callable[[], Iterable] | None = None, loop: bool = False,
-           advance: Callable[[], Iterable] | None = None, keep: slices.Store | None = None, **bounds) -> None:
+           advance: Callable[[], Iterable] | None = None, keep: slices.Store | None = None,
+           heard: Callable[[dict], None] = lambda head: None, **bounds) -> None:
     """Send every message as a binary frame, paced per packet, then close (with a ``control``: wait for
     commands, and replay ``again()`` from the top when one asks to restart; with ``loop`` as well, replay it
     after the last message, one packet interval later, held while paused: ``advance()`` when given, so the next run
@@ -230,7 +250,7 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
     to the packet interval; paused, its messages are let go rather than queued. ``bounds`` are ``_Pacer``'s (``top``,
     ``public``, ``idle_s``): a bound reached sends its status and closes. A message's ``keep`` samples are cut off
     and, when the message is sent unwithheld and the last session header sent lists its (block, view), kept in
-    ``keep`` (``views.slices``), the message then marked ``sliced``; otherwise (or without a store) they are dropped."""
+    ``keep`` (``views.slices``), the message then marked ``sliced``; otherwise (or without a store) they are dropped. ``heard`` gets each header."""
     pacer = _Pacer(conn, rate, control, **bounds)
     try:
         while True:
@@ -240,6 +260,7 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
                 head, kept = protocol.peek(data), b""
                 if "keep" in head:      # the samples behind a reduced view: cut off here, never sent
                     data, head, kept = protocol.strip(data, head)
+                heard(head)
                 packet = head.get("packet")
                 if paced and packet is not None and last is not None and packet != last:
                     if not pacer.wait():
@@ -297,10 +318,12 @@ def stream(conn: ws.Connection, messages: Iterable, rate: float, control: Contro
 def _handler(factory: Factory, rate: float, web: Path, control: Control | None = None, api: Api | None = None,
              loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
              demos=None, origins=(), trust_proxy: bool = False, top: float = RATE_MAX, public: bool = False,
-             notes: bool = True):
+             notes: bool = True, front: F.Front | None = None, moved: str | None = None):
     # ``notes`` False: no release notes apply to the profile served, so /api/release is not answered (no button)
     pages = [*([release.Page(updates, public=public)] if notes else []), *([demos] if demos is not None else [])]
     allowed = {_netloc(o) for o in origins}
+    if front is not None:
+        front.page((web / "index.html").read_text())               # a page that cannot take the words stops here
     stores = slices.Stores()             # each session's kept samples (one, under None, on a private server)
 
     class Handler(BaseHTTPRequestHandler):
@@ -355,15 +378,38 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             if url.path.startswith("/api/"):
                 return self._api("GET", url)
             entry = FILES.get(url.path)
+            if front is not None and url.path == front.picture[0]:
+                entry = (front.picture[1], "image/png")            # an absolute path: ``web /`` leaves it as it is
             if entry is None:
                 return self.send_error(404)
+            if self._moved(url):
+                return
             body = (web / entry[0]).read_bytes()
+            if front is not None and entry[0] == "index.html":
+                body = front.page(body.decode()).encode()
             self.send_response(200)
             self.send_header("Content-Type", entry[1])
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def _moved(self, url) -> bool:
+            """Answers a page asked for under the old name with its new address (302 and no-store: the way back stays)."""
+            page = FILES.get(url.path, ("",))[0] == "index.html"
+            if front is None or moved is None or not page or _netloc(self.headers.get("Host", "")) != moved:
+                return False
+            self.send_response(302)
+            self.send_header("Location", F.target(front.site, url.path, url.query))
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return True
+
+        def do_HEAD(self):
+            self._deadline.cancel()
+            if not self._moved(urlsplit(self.path)):
+                self.send_error(501, "Unsupported method ('HEAD')")        # as without this method
 
         def do_POST(self):
             url = urlsplit(self.path)
@@ -433,10 +479,10 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
                 self.close_connection = True
                 return
             self.close_connection = True
-            backend = query.get("backend", [None])[0]
-            stream(conn, factory(backend), _clamp_rate(query.get("rate", [rate])[0], rate, top), control,
-                   lambda: factory(backend), loop, (lambda: next_run(backend)) if next_run else None, top=top,
-                   keep=stores.get(None, create=True))
+            ask = _Asked(query.get("backend", [None])[0])
+            stream(conn, factory(ask.backend), _clamp_rate(query.get("rate", [rate])[0], rate, top), control,
+                   lambda: factory(ask.backend), loop, (lambda: next_run(ask.backend)) if next_run else None, top=top,
+                   heard=ask.heard, keep=stores.get(None, create=True))
 
         def _ws_visitor(self, query: dict):
             vid = query.get("v", [None])[0]
@@ -462,20 +508,22 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
                 self.close_connection = True
                 return
             self.close_connection = True
-            backend = query.get("backend", [None])[0]
+            close = lambda: conn.close_now(REPLACED)  # noqa: E731
+            visitors.opened(vid, close)
+            ask = _Asked(query.get("backend", [None])[0])
             ends = visitors.ends(vid)    # the session's one deadline: close_now ends a stream even mid-write
             timer = threading.Timer(max(0.0, ends - time.monotonic()) if ends is not None else 0.0,
                                     conn.close_now, args=(SESSION_EXPIRED,))
             timer.daemon = True
             timer.start()
             try:
-                stream(conn, app.factory(backend), _clamp_rate(query.get("rate", [rate])[0], rate, top),
-                       lambda cmd: visitors.control(vid, app, cmd, conn.closed), lambda: app.factory(backend), loop,
-                       lambda: app.next_run(backend), top=top, public=True,
+                stream(conn, app.factory(ask.backend), _clamp_rate(query.get("rate", [rate])[0], rate, top),
+                       lambda cmd: visitors.control(vid, app, cmd, conn.closed), lambda: app.factory(ask.backend), loop,
+                       lambda: app.next_run(ask.backend), top=top, public=True, heard=ask.heard,
                        idle_s=getattr(visitors, "stream_idle_s", None), keep=stores.get(vid, create=True))
             finally:
                 timer.cancel()
-                visitors.release(vid)
+                visitors.release(vid, close)
 
     return Handler
 
@@ -509,18 +557,20 @@ def make_server(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rat
                 web: Path = WEB, control: Control | None = None, api: Api | None = None,
                 loop: bool = False, next_run: Callable[[str | None], Iterable] | None = None,
                 visitors=None, updates: str | None = None, demos=None, origins=(), trust_proxy: bool = False,
-                top: float | None = None, public: bool | None = None, notes: bool = True) -> ThreadingHTTPServer:
+                top: float | None = None, public: bool | None = None, notes: bool = True,
+                front: F.Front | None = None, moved: str | None = None) -> ThreadingHTTPServer:
     """A server bound but not yet serving (``port=0`` picks a free port); ``loop`` replays the run continuously,
     through ``next_run(backend)`` when given (the next run's messages), else ``factory(backend)``; ``updates`` is where
     the release panel may look for newer releases (radiolab.release), None: nowhere; ``demos`` the Demo menu's
     catalogue.Page, None: no menu; ``origins`` the other origins ``/ws`` admits, ``trust_proxy`` reads a client's
     address from ``PROXY_CLIENT``, ``top`` the top rate (default ``PUBLIC_RATE_MAX`` with ``visitors``); ``public``
 the public tier (default: a server with ``visitors``): its release panel shows plain words only (release.Page);
-``notes`` False: the profile has no release notes, and the server answers no /api/release (no release panel)."""
+``notes`` False: the profile has no release notes, and the server answers no /api/release (no release panel);
+``front`` and ``moved``: the page's own words and the old name it is redirected from (module docstring)."""
     top = top or (PUBLIC_RATE_MAX if visitors is not None else RATE_MAX)
     public = visitors is not None if public is None else public
     handler = _handler(factory, rate, Path(web), control, api, loop, next_run, visitors, updates, demos, origins,
-                       trust_proxy, top, public, notes)
+                       trust_proxy, top, public, notes, front, moved)
     if visitors is not None:   # every visitor's streams, plus room for the page's files and /api calls
         srv = _Bounded((host, port), handler, visitors.max_visitors * visitors.max_streams + 24)
     else:
@@ -532,11 +582,12 @@ the public tier (default: a server with ``visitors``): its release panel shows p
 def serve(factory: Factory, host: str = "127.0.0.1", port: int = 8765, rate: float = 1.0,
           control: Control | None = None, api: Api | None = None, loop: bool = False,
           next_run: Callable[[str | None], Iterable] | None = None, visitors=None, updates: str | None = None,
-          demos=None, origins=(), trust_proxy: bool = False, notes: bool = True) -> None:
+          demos=None, origins=(), trust_proxy: bool = False, notes: bool = True,
+          front: F.Front | None = None, moved: str | None = None) -> None:
     """Serve until interrupted."""
     srv = make_server(factory, host, port, rate, control=control, api=api, loop=loop, next_run=next_run,
                       visitors=visitors, updates=updates, demos=demos, origins=origins, trust_proxy=trust_proxy,
-                      notes=notes)
+                      notes=notes, front=front, moved=moved)
     print(f"radiolab views: http://{host}:{srv.server_address[1]}/", flush=True)
     try:
         srv.serve_forever()

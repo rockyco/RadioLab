@@ -438,7 +438,7 @@ def test_one_run_per_visitor():
     t.join(1.0)
     app.hold.set()
     first.join(2.0)
-    assert second == [{"state": "refused", "message": getattr(VS, "RUNNING", "?")}]          # refused at once, never queued
+    assert second == [{"state": "refused", "message": VS.RUNNING, "later": True}]          # refused at once, never queued; it may go again
 
 
 def test_a_gone_visitors_change_stops():

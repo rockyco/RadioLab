@@ -162,7 +162,7 @@ def test_mac_rx_counts_the_runs_packets_as_the_grid_does():
     assert add and cnt, "the tiles count is not a function of the run's tiles and the header's tally"
     if shutil.which("node") is None:
         pytest.skip("no node on PATH")
-    js = f"""const TILES = 64, S = {{header: {{seq: 0, tally: {{packets: 3}}}}}};
+    js = f"""const Words = {{say: (s) => s}}, TILES = 64, S = {{header: {{seq: 0, tally: {{packets: 3}}}}}};
 const run = () => S.header.seq; {add.group(0)}
 {cnt.group(0)}
 const b = {{views: {{}}}}, out = [];

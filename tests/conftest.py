@@ -12,6 +12,8 @@ A test marked ``full`` (a whole grid where the default run takes a subset) runs 
 """
 import os
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # before numpy loads: the demos share work over threads of their own
+
 import pytest
 
 from radiolab.models import private

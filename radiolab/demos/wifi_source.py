@@ -32,8 +32,8 @@ from . import wifi as W
 from . import wifi_media, wifi_request, wifi_stages, wifi_verdicts
 
 ROOT = Path(__file__).resolve().parents[1]          # the radiolab package
-ELSEWHERE = {"rtl": "the RTL behind this block runs on AlgoSilicon's servers and is not shown; its outputs are "
-                    "compared with this model",
+ELSEWHERE = {"rtl": "the RTL behind this block is not shown: it is simulated on AlgoSilicon's servers, and its "
+                    "outputs are compared with this model",
              "board": "the receiver behind this block runs on the ZU67DR board and is not shown; its outputs are "
                       "compared with this model"}
 
@@ -52,7 +52,7 @@ HELPERS = {
     "rx": [W._decode_math, W.decode_bytes, wifi_stages.receive],
     "compare": [compute.packet_row, W.fcs_ok],
     "compare_rtl": [wifi_verdicts.vs_model, compute.packet_row, W.fcs_ok],
-    "mac": [wifi_media.mpdus, wifi_media.fragments, wifi_media.msdu],
+    "mac": [wifi_media.mpdus, wifi_media.media.fragments, wifi_media.msdu],
     "mac_rx": [W.fcs_ok, wifi_media.receive, wifi_media.fcs_check, wifi_media.mac_fields, wifi_media.app_check],
 }
 

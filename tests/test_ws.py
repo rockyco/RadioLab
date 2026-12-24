@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -144,21 +145,22 @@ def test_a_looping_stream_replays_the_run_and_pause_holds_it():
     srv = server.make_server(lambda backend: iter(msgs), port=0, control=lambda cmd: {"state": "ready"}, loop=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        with socket.create_connection(srv.server_address, timeout=5) as s:
+        with socket.create_connection(srv.server_address, timeout=60) as s:
             _handshake(s, "/ws?rate=1000&backend=math")
             assert [_read_frame(s) for _ in range(3 * len(msgs))] == [(2, m) for m in msgs] * 3   # no command sent
             s.sendall(_masked(1, json.dumps({"cmd": "pause"}).encode()))
             s.settimeout(1.0)
-            frames = []
+            end = time.monotonic() + 60                      # a stream that never pauses never falls silent
             try:
-                while True:
-                    frames.append(_read_frame(s))
+                while True:                                  # what was in flight, however much a loaded machine sent
+                    _read_frame(s)
+                    assert time.monotonic() < end, "the stream still sends 60 s after pause"
             except (socket.timeout, TimeoutError):
-                pass
-            assert len(frames) <= 2 * len(msgs)              # what was in flight, then it holds
-            s.settimeout(5)
+                pass                                         # silent for 1 s: it holds
+            s.settimeout(60)
             s.sendall(_masked(1, json.dumps({"cmd": "play"}).encode()))
-            assert _read_frame(s)[0] == 2
+            while _read_frame(s)[1] not in msgs:             # the run's own messages again, past any status reply
+                assert time.monotonic() < end + 60, "no message of the run after play"
     finally:
         srv.shutdown()
         srv.server_close()

@@ -69,7 +69,8 @@ def test_peer_cap_counts_visitor_ids_by_client_key_and_frees_on_disconnect():
         with stream(address, "visitor-one", "2001:db8:1::1") as first:
             assert header(first)["session"] == 1
             with stream(address, "visitor-two", "2001:db8:1::2") as refused:      # the same /64: the same client
-                assert header(refused)["message"] == PEER.format(n=1)
+                said = header(refused)
+                assert said["message"] == PEER.format(n=1) and said["own"] is True        # the page then says this, not that every place is taken
                 assert _read_frame(refused) == (ws.CLOSE, server.TRY_AGAIN.to_bytes(2, "big"))
             with stream(address, "visitor-two", "2001:db8:2::1") as other:
                 assert header(other)["session"] == 2
@@ -197,3 +198,68 @@ def test_forced_close_unblocks_a_slow_socket_writer(reader_closed):
         conn.close_now(server.SESSION_EXPIRED)
         assert ended.wait(1.0)
         writer.join(1.0)
+
+
+def test_a_visitors_newest_page_takes_the_place_of_its_own_oldest_stream():
+    """Three and more connections of one visitor, the older ones dropped without a word (a lost network): the newest gets
+    its place at once, never more than two of it are open, and no other visitor's stream is touched."""
+    with public_server(max_visitors=2) as (address, visitors), stream(address, "visitor-two") as other:
+        assert header(other)["view"] == "session"
+        held = []
+        try:
+            for k in range(6):
+                ctx = stream(address, "visitor-one")
+                held.append((ctx, ctx.__enter__()))
+                t0 = time.monotonic()
+                assert header(held[-1][1])["view"] == "session", k
+                assert time.monotonic() - t0 < 2 and streams(visitors, "visitor-one") <= 2
+            assert _read_frame(held[0][1]) == (ws.CLOSE, server.REPLACED.to_bytes(2, "big"))     # the oldest was told
+            assert streams(visitors, "visitor-two") == 1
+        finally:
+            for ctx, _ in held:
+                ctx.__exit__(None, None, None)
+        wait_for(lambda: streams(visitors, "visitor-one") == 0)
+
+
+def test_quick_reloads_never_find_their_own_places_taken():
+    with public_server(max_visitors=1) as (address, visitors):
+        for _ in range(8):
+            with stream(address, "visitor-one") as page:
+                assert header(page)["view"] == "session"
+        with stream(address, "visitor-new") as late:              # the places are free for others soon after
+            pass
+        wait_for(lambda: streams(visitors, "visitor-one") == 0)
+
+
+def test_a_flood_of_one_visitor_never_streams_more_than_its_limit():
+    seen, now, lock = [], [0], threading.Lock()
+
+    def make(vid):
+        def run(_):
+            with lock:
+                now[0] += 1
+                seen.append(now[0])
+            try:
+                for n in range(1000):
+                    yield protocol.encode("session", {"n": n})
+                    time.sleep(0.01)
+            finally:
+                with lock:
+                    now[0] -= 1
+        return SimpleNamespace(factory=run, next_run=run, control=lambda _: {"state": "ready"}, api=lambda *_: (200, {}))
+    srv = server.make_server(None, port=0, visitors=Visitors(make, max_visitors=1))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    socks = []
+    try:
+        for _ in range(15):
+            s = socket.create_connection(srv.server_address, timeout=4)
+            socks.append(s)
+            threading.Thread(target=lambda s=s: _handshake(s, "/ws?v=visitor-one"), daemon=True).start()
+        time.sleep(3)
+        assert seen and max(seen) <= 2
+        assert srv.slots._value >= 20                              # and leaves the server's connections to the others
+    finally:
+        for s in socks:
+            s.close()
+        srv.shutdown()
+        srv.server_close()

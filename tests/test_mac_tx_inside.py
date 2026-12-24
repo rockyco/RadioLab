@@ -20,7 +20,7 @@ from radiolab.models import private
 
 REPO = Path(__file__).resolve().parents[1]
 TX_IDS = ["msdu_in", "amsdu_tx", "sequence", "fragment_tx", "ccmp_tx", "mpdu", "ampdu", "access"]
-MAC_FILES = ("radiolab/demos/wifi_media.py", "radiolab/mac80211/")
+MAC_FILES = ("radiolab/demos/wifi_media.py", "radiolab/flow/media.py", "radiolab/mac80211/")
 FIELD_COLS = ["field", "value", "bits/octets", "layer"]
 CLAUSES = Path(os.environ.get("RADIOLAB_MAC_CLAUSES") or Path(__file__).resolve().parents[1] / "data" / "clauses_80211_2020.json")
 

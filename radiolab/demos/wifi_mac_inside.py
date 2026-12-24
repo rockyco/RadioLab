@@ -35,6 +35,7 @@ NOT_FRAMED = {"address_filter": "no MAC header, no address", "duplicate": "no se
               "ack": "no Ack Policy", "reorder": "no sequence number", "decrypt": "no CCMP",
               "defragment": "no fragment", "amsdu_rx": "no A-MSDU", "deliver": "one packet is one frame, kept whole or dropped"}
 DROPPED = "dropped at the FCS"
+NO_BYTES, NO_VERDICT = "not returned", "no verdict"   # a backend that gives verdicts, not the decoded bytes
 RTL_ANSWERS = ("Non-HT",)              # the PPDU formats AlgoSilicon's MAC RTL responds to today; the standard names more
 OWN = F.show(F.addr(M.BSSID))          # the receiving station: the AP (every MPDU of the link goes To DS)
 
@@ -60,9 +61,11 @@ class MacInside(L.StageBlock):
         out = self.live.session._outputs
         sent = {f.meta["packet"]: bytes(np.asarray(f.data, np.uint8)) for f in out.get(SENT, [])}
         cfgs = {f.meta["packet"]: f.meta.get("cfg") for f in out.get(SENT, [])}
-        got, basis = {}, {}
+        got, basis, held = {}, {}, {}
         for f in out.get(GOT, []):
             got[f.meta["packet"]] = bytes(np.asarray(f.data, np.uint8)) if f.data.size else None
+            if not f.data.size and f.meta.get("withheld"):      # not "nothing decoded": the backend keeps the bytes
+                held[f.meta["packet"]] = f.meta["withheld"]
             basis[f.meta["packet"]] = f.meta.get("basis", "model")
         framed = bool(sent) and all(M.parse(b) is not None for b in sent.values())
         rows, keys = [], sorted(sent)
@@ -81,8 +84,14 @@ class MacInside(L.StageBlock):
             else:
                 rows.append({"packet": i, "mpdu": r, "fcs": M.fcs_check(r, M.FCS_LEN + 1), "header": None,
                              "fragment": None, "why": DROPPED, "step": None})
+        said = {f.meta["packet"]: f.meta.get("row") or {} for f in out.get("compare.result", [])}
+        for i in [i for i in held if said.get(i, {}).get("status") == "missed"]:
+            del held[i]                     # the backend reports the loss itself: nothing decoded, nothing kept back
+        for r in rows:                      # its own FCS verdict stands in for the check: the one the tiles draw
+            if r["packet"] in held:
+                r["fcs"] = {True: None, False: "FCS mismatch"}.get(said.get(r["packet"], {}).get("fcs_ok"), NO_VERDICT)
         run = {"sent": sent, "got": got, "cfgs": cfgs, "rows": rows, "basis": basis, "framed": framed, "keys": keys,
-               "parsed": []}
+               "parsed": [], "held": held}
         if framed:
             run["parsed"] = [F.parse(r["mpdu"]) for r in rows if r["header"]]
             run["reasm"], run["as_sent"] = re_, M.Reassembly(order)
@@ -94,6 +103,13 @@ class MacInside(L.StageBlock):
     @staticmethod
     def _me(run, packet):
         return run["rows"][run["keys"].index(packet)]
+
+    def _held(self, run, stage, packet) -> str | None:
+        """Why ``stage`` has nothing to show: it reads received bytes this backend does not return. The FCS check has
+        the backend's own verdict, and outside VHT there is no A-MPDU whatever the bytes are."""
+        if not run["held"] or stage == "fcs_check" or stage == "deaggregate" and not L.vht(run["cfgs"].get(packet)):
+            return None
+        return run["held"].get(packet) or next(iter(run["held"].values()))
 
     # -- low MAC -----------------------------------------------------------------------------------------------
     def _deaggregate(self, run, packet, basis):
@@ -118,11 +134,14 @@ class MacInside(L.StageBlock):
         for r in run["rows"]:
             m = r["mpdu"]
             fcs, crc = (_hex(m[-4:]), _hex(zlib.crc32(m[:-4]).to_bytes(4, "little"))) if m and len(m) > 4 else ("-", "-")
-            rows.append([r["packet"], len(m) if m else 0, fcs, crc, "pass" if r["fcs"] is None else r["fcs"]])
-            status.append("ok" if r["fcs"] is None else "fail")
+            n = NO_BYTES if r["packet"] in run["held"] else len(m) if m else 0
+            rows.append([r["packet"], n, fcs, crc, "pass" if r["fcs"] is None else r["fcs"]])
+            status.append("ok" if r["fcs"] is None else "" if r["fcs"] == NO_VERDICT else "fail")
         me = rows[run["keys"].index(packet)]
-        return [_grid("FCS per MPDU", ["packet", "bytes", "FCS", "CRC-32", "result"], rows, status, run["keys"],
-                      packet, basis),
+        why = run["held"].get(packet)
+        said = [L.note(f"The result is the receiver's own FCS verdict: {why}.", basis)] if why else []
+        return said + [_grid("FCS per MPDU", ["packet", "bytes", "FCS", "CRC-32", "result"], rows, status, run["keys"],
+                             packet, basis),
                 {"kind": "table", "basis": basis, "title": f"packet {packet}",
                  "rows": [["bytes", me[1]], ["FCS received", me[2]], ["CRC-32 computed", me[3]], ["result", me[4]]]}]
 
@@ -268,6 +287,8 @@ class MacInside(L.StageBlock):
         bits = {"fcs_check": lambda r: r["fcs"] is None, "ack": lambda r: bool(r["header"]),
                 "address_filter": lambda r: bool(r["header"]) and r["header"]["addr1"] == OWN,
                 "defragment": lambda r: r["why"] is None}
+        if stage == "fcs_check" and all(r["fcs"] == NO_VERDICT for r in rows):
+            return {"kind": "text", "t": "no FCS verdict on this backend"}
         if stage in bits:
             return {"kind": "bits", "b": [int(bits[stage](r)) for r in rows]}
         off = {"decrypt": ("protected", "Protected", "nothing to decrypt"),

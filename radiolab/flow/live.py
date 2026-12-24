@@ -83,9 +83,8 @@ except ImportError:      # the open edition carries no live board relay: a recor
     LiveBoard = Unpaced = None
 
 RECORDED_RUN = "Board: a recorded run, replayed"
-NO_BAND = ("this recording predates per-sample envelopes (it kept only each bin's peak); the next board run "
-           "shows it")   # a relayed envelope that is no band (compute.envelope's [2, n]): withheld, never drawn
-REPLAY_ENDED = ("the recorded board run ended: its last packet stays on screen; go live on another backend, "
+NO_BAND = ("this recording holds no per-sample envelope: it kept only each bin's peak")   # a relayed envelope that is no band (compute.envelope's [2, n]): withheld, never drawn
+REPLAY_ENDED = ("the recorded board run ended: its last packet stays on screen; choose another backend, "
                 "or replay the recording")
 CACHE_MAX_BYTES = 200 << 20        # the block cache's bound while the run loops on new packets
 CACHE_KEEP_S = 60.0                 # entries younger than this are never pruned (the run being shown)
@@ -145,6 +144,7 @@ class Live:
     CHAIN_EDIT = True                               # the session header's "chain_edit": the page may edit the chain
     LOOP_PINS = False                               # a set of LOOP_PARAM answers "hold": the stream pauses on it
     INSIDE_REFRESH_S = 1.0                          # the open stage's views re-fetched at most this often (s)
+    GROUPS: dict = {}                               # {block: the name of the one design it is a part of}, framed together
     board_live = None                               # class default: a Live built for its knob logic alone has it
     REGISTRY = None
     REQUIRED_EXTRA: dict = {}
@@ -173,6 +173,7 @@ class Live:
         for block, kv in (values or {}).items():
             self.values[block].update(kv)
         self.start_values = copy.deepcopy(self.values)     # a preset runs from these (its vetted digest is of that run)
+        self.settled = copy.deepcopy(self._settings())     # what the running chain was applied at
         self.loop_start = self.values[self.LOOP_PARAM[0]][self.LOOP_PARAM[1]] if self.LOOP_PARAM else None
         self.cache_dir, self.board, self.lock = Path(cache_dir), board, threading.Lock()
         if board and board_live and LiveBoard is None:
@@ -326,12 +327,21 @@ class Live:
                 self.chain, self.values, self.graph, self.session = old
                 msg = self.failed("chain", e)
                 return {"state": "refused", "message": msg, "faults": [msg]}
+            self.settled = copy.deepcopy(self._settings())       # what the chain, or the preset it is of, runs at
             names = [b["name"] for b in chain["blocks"]]
             return {"state": "ready", "restart": True, "backends": self.backends(), "digest": self.run_digest(),
                     "message": f"chain: {W.count(len(names))} blocks ({self.titles(names)}), ran in "
                                f"{time.perf_counter() - t0:.2f} s" + ("" if self.front_default() else
                                f"; {', '.join(self.FIXED_FRONT)} not offered: this chain changes the blocks in "
                                f"front of the {self._title(bb)}")}
+
+    def _settings(self) -> dict:
+        """The values a visitor sets for the run: not the kept groups (the views), the backend or the loop's own knob."""
+        out = {b: dict(kv) for b, kv in self.values.items() if b not in self.PRESET_KEEPS}
+        out.get(self.BACKEND_BLOCK, {}).pop("backend", None)
+        if self.LOOP_PARAM:
+            out.get(self.LOOP_PARAM[0], {}).pop(self.LOOP_PARAM[1], None)
+        return out
 
     RUN_DIGEST_KEYS = ("input_sha256", "packets", "per_packet", "basis")
 
@@ -457,9 +467,26 @@ class Live:
 
     def recorded(self, backend: str) -> bool:
         """True when ``backend``'s data was recorded once and is replayed here, not computed or captured now (the
-        session header's ``stream``, the page's status word: "replay", never "live"). Default: a board run with no
-        live board session; a profile adds its own recorded backends (a recorded gallery)."""
+        session header's ``stream``: "replay"). Default: a board run with no live board session; a profile adds its
+        own recorded backends (a recorded gallery)."""
         return backend == "board" and bool(self.board) and self.board_live is None
+
+    def stream_word(self, backend: str) -> str:
+        """The page's status word: "live" for a board session followed as it runs, and for nothing else; "replay" for
+        data recorded earlier; "computed" for a run this server computed first and then plays."""
+        if backend == "board":
+            return "live" if self.board_live is not None and not self.recorded(backend) else "replay"
+        return "replay" if self.recorded(backend) else "computed"
+
+    def did(self, ran: list) -> str:
+        """What a set did, for its message: the blocks computed again. A profile that plays a stored run says so instead."""
+        return f"re-ran {self.titles(ran)}"
+
+    def block_basis(self, name: str, backend: str) -> str | None:
+        """What made block ``name``'s output in the run on screen, one of protocol.BASES ("+" between two): the page's
+        mark on the block. From the run itself, never from what was asked for; None (a board run, whose data arrives
+        with its messages): the page reads it from the block's own messages."""
+        return None if backend == "board" else (self.session.run.get("basis") or {}).get(name)
 
     # The release notes that apply to this profile, named in the session header's 'release' (the page shows its
     # release panel only for a name; None: none apply, no panel and no link to one). A profile names its own.
@@ -509,6 +536,8 @@ class Live:
                            "mini": views[0] if views else None,
                            "knobs": [({**k, "loop": True} if self.LOOP_PARAM == (b["name"], k.get("name")) else k)
                                      for k in knobs.get(b["name"], [])],     # the loop moves it by itself each run
+                           **({"basis": made} if (made := self.block_basis(b["name"], backend)) else {}),
+                           **({"group": self.GROUPS[b["name"]]} if b["name"] in self.GROUPS else {}),
                            **({"note": said} if said else {}),
                            **({"inside": True} if b["name"] in self.INSIDES else {})})
         faults = glance_faults(blocks)
@@ -522,9 +551,11 @@ class Live:
                "throughput": {**{k: run[k] for k in ("packets", "wall_s")}, "packets_per_s": timed},
                "packet_s": PACKET_S,   # the stream's packet interval at Speed 1x (the page's caption and roll)
                "inside_refresh_s": self.INSIDE_REFRESH_S,   # the open stage's re-fetch interval (inside.js)
-               "stream": "replay" if self.recorded(backend) else "live",   # the status word: each backend's basis
+               "stream": self.stream_word(backend),   # the status word: each backend's basis
                "source": self.SOURCE, "chain_edit": self.CHAIN_EDIT and self.REGISTRY is not None,
-               "release": self.RELEASE_NOTES}
+               "release": self.RELEASE_NOTES,
+               # a setting moved since the chain was applied: the run is no longer the preset's
+               **({"settings_moved": True} if self.CHAIN_EDIT and self._settings() != self.settled else {})}
         tally = self.run_tally()
         if tally:
             hdr["tally"] = tally
@@ -559,7 +590,8 @@ class Live:
 
     def switch_refused(self, backend: str) -> str | None:
         """On a switch to ``backend`` (a stream asked for it): the reason it cannot run at the current settings, or
-        None. A refused switch keeps the running backend and its stream states the reason (status ``refused``)."""
+        None. A refused switch keeps the running backend and its stream states the reason (status ``refused``, ``switch``) once:
+        the stream's next runs stay on the running backend, which only another pick changes."""
         return None
 
     def set_block_params(self) -> None:
@@ -699,7 +731,7 @@ class Live:
         state = self.views_state(session.backends[self.BACKEND_BLOCK])
         yield "session", {**header, "views_epoch": self.views_epoch}, None
         if refused is not None:             # a switch the profile refused at these settings: its stated reason
-            yield protocol.STATUS, {"state": "refused", "message": refused}, None
+            yield protocol.STATUS, {"state": "refused", "message": refused, "switch": True}, None
         coarse = self.coarse(session.backends[self.BACKEND_BLOCK])
         declared, feeds, seen, last = self.declared(), self.upstream(), {}, {}
         excuses = copy_check.excuses_of(declared)
@@ -767,9 +799,9 @@ class Live:
                 mine = self.session_header("board")
                 board = h.get("board") or {"mode": "recorded", "note": RECORDED_RUN}   # "stream": the status word
                 h = {**h, "graph": mine["graph"], "knobs": mine["knobs"], "backend": "board", "board": board,
-                     "stream": "replay" if board.get("mode") == "recorded" or self.recorded("board") else "live",
+                     "stream": "replay" if self.recorded("board") else {"live": "live", "off": "off"}.get(board.get("mode"), "replay"),
                      "backends": {**mine["backends"], **h.get("backends", {})}, "views_epoch": self.views_epoch,
-                     **{k: mine[k] for k in ("refused_backends", "release") if k in mine}}
+                     **{k: mine[k] for k in ("refused_backends", "release", "settings_moved") if k in mine}}
                 h.pop("v", None)
                 data = protocol.encode("session", _plain({k: v for k, v in h.items() if k != "view"}, self.label_ids))
             yield data
@@ -823,7 +855,7 @@ class Live:
             except Exception as e:  # leave the knobs as they were: the last good run stays on screen
                 self.values = old
                 return {"state": "refused", "message": self.failed(self.setting(spec, block, param, value), e)}
-            msg = f"{self.setting(spec, block, param, value)}: " + (f"re-ran {self.titles(ran)}" if ran else "views only")
+            msg = f"{self.setting(spec, block, param, value)}: " + (self.did(ran) if ran else "views only")
             cached = [b.name for b in self.graph.order() if b.name not in ran]
             msg += (f"; cached {self.titles(cached)}" if ran and cached else "") + f" ({time.perf_counter() - t0:.2f} s)"
             pin = self.LOOP_PINS and (block, param) == self.LOOP_PARAM   # the stream holds on the packet set

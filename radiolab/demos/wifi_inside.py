@@ -184,6 +184,13 @@ class Inside:
                                      "stages": {s: v for s, v in pk.get("stages", {}).items() if s in known}}}
         return {"state": "ok", "packet": packet, "stages": sorted(self._traces[packet]["stages"])}
 
+    @staticmethod
+    def _not_run(taps: dict) -> str:
+        """Why a stage has no taps: the receiver stopped before it, or it decoded the packet without this stage."""
+        if taps.get("output", {}).get("stage_failed"):
+            return "the receiver stopped before this stage on this packet"
+        return "not used by this packet: its format and coding do not need this stage"
+
     def view(self, packet: int, stage: str) -> dict:
         if stage not in TAPS:
             raise KeyError(f"no stage {stage!r} in the RX-PHY stage graph")
@@ -204,7 +211,7 @@ class Inside:
                     out["views"] += model_views(t, taps[st][name])
             if all(v["kind"] == "note" for v in out["views"]):
                 out["views"].append({"kind": "note", "basis": "model",
-                                     "text": "the model did not reach this stage on this packet"})
+                                     "text": self._not_run(taps)})
         tr = self._trace_for(packet) if lease == "active" else None
         if tr and stage in tr["stages"]:
             out["trace"] = {k: tr[k] for k in ("request", "rtl", "stride_clocks")}

@@ -34,6 +34,7 @@ from .. import release
 from ..views import curate
 from . import catalogue
 from ..views import protocol
+from ..views import front
 from ..views import server
 from ..views.server import serve
 from ..views.visitors import Visitors
@@ -44,6 +45,18 @@ from .wifi_source import PUBLIC_HIDES
 
 GALLERY_SNR_DB = (2, 4, 6, 8, 10, 12, 16, 25)
 GALLERY = {"case": "htmf_bcc_mcs3_l100", "packets": 12, "cfo_hz": 50e3, "seed": 12030}
+
+FRONT = front.Front(
+    name="RadioLab", title="RadioLab: a Wi-Fi link you can open and change",
+    sentence="A Wi-Fi link simulated packet by packet. Open any block to see inside it, or change its settings.",
+    note="On this page the RTL results and the FPGA board results are recordings.",
+    description="A Wi-Fi link simulated packet by packet, from the data sent to the data received. Open any block to see its "
+                "signals and its Python code, or change its settings. The RTL and FPGA board results are recordings.",
+    site="https://radiolab.algosilicon.com",
+    picture=("/share.png", server.WEB / "share.png", "RadioLab: the blocks of a simulated Wi-Fi link, joined in a graph"),
+    links=(("Source code", "https://github.com/rockyco/RadioLab"),
+           ("Recorded version", "https://rockyco.github.io/radiolab-replay/"),
+           ("algosilicon.com", "https://algosilicon.com")))
 
 
 def _key(req: dict) -> str:
@@ -266,7 +279,7 @@ def main(argv=None) -> int:
     print(json.dumps({"gallery_points": len(gallery["runs"]) if gallery else 0, "board": bool(args.board)}),
           file=sys.stdout, flush=True)
     serve(None, "127.0.0.1", args.port, args.rate, loop=True, visitors=visitors, updates=args.updates_from,
-          demos=demos, **server.options(args))
+          demos=demos, front=FRONT, moved=front.moved_from(FRONT.site), **server.options(args))
     return 0
 
 

@@ -160,7 +160,7 @@ const Sub = (() => {
     el("g", { class: "sub-mini", transform: `translate(${MINI.x},${MINI.y})` }, g);
     const b = bases(n);
     b.forEach((basis, i) => el("circle", { cx: 8, cy: 12 + i * 9, r: 3.5, class: "sub-dot", "data-basis": basis }, g));
-    el("title", {}, g).textContent = `${n.label}: ${n.function}\nviews: ${b.join(", ")}` +
+    el("title", {}, g).textContent = `${n.label}: ${n.function}${b[0] === "none" ? "" : `\nviews: ${b.join(", ")}`}` +
       (n.model && n.model.length ? `\nmodel taps: ${n.model.join(", ")}` : "");
     const c = el("g", { class: "sub-code-btn" + (coded === n.id ? " on" : ""), role: "button", tabindex: 0,
       "aria-label": `${n.label}: show its Python` }, g);
@@ -270,7 +270,7 @@ const Sub = (() => {
     const k = card();
     k.hidden = !id;
     if (!id) return;
-    k.querySelector("header b").textContent = `${label(id)}: Python (public model, read-only)`;
+    k.querySelector("header b").textContent = `${label(id)}: ${Graph.whose(block)}`;
     Code.into(k.querySelector(".node-code"), "stage=" + encodeURIComponent(id) + "&block=" + encodeURIComponent(block)).then(place);
     place();
   }

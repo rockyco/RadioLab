@@ -131,7 +131,7 @@ const Plots = (() => {
   // are ticks) and starts a non-negative range at 0. null for a degenerate range.
   // A widened end past a nice one by no more than NICE_SLACK of the range (under a line's width at any panel height)
   // keeps the nice end: a peak of 1.001 reads on 0..1, never on 0..1.5 with the trace in part of the box (review 2 of
-  // wlansync, F2).
+  // the sync demo, F2).
   const NICE_SLACK = 0.005;
   function niceTicks(lo, hi, most, widen) {
     if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
@@ -164,8 +164,8 @@ const Plots = (() => {
   }
   // The x axis's ticks drawn under the plot box: each centred on its place, kept inside the box, and one that would
   // touch the next is left out (the last, which carries the unit, always kept). canvas.xTicks: the ticks drawn.
-  function xAxis(ctx, xaxis, view, L, pw, h) {
-    const ticks = xTicks(xaxis, view, Math.max(2, Math.min(5, Math.floor(pw / 64))));
+  function xAxis(ctx, xaxis, view, L, pw, h, given) {
+    const ticks = given || xTicks(xaxis, view, Math.max(2, Math.min(5, Math.floor(pw / 64))));
     const fixed = Array.isArray(xaxis), boxes = ticks.map(({ t, f, v }) => {
       const w = ctx.measureText(t).width, x = fixed ? L + pw * f - w * f : Math.min(Math.max(L, L + pw * f - w / 2), L + pw - w);
       return { t, x, w, v };
@@ -175,7 +175,7 @@ const Plots = (() => {
     kept.forEach((k) => ctx.fillText(k.t, k.x, h - 3));
     ctx.canvas.xTicks = kept.map((k) => ({ t: k.t, x: k.x, v: k.v }));
   }
-  // a magnitude of 10^4 or more reads with an SI prefix (4G, never 4000000000; review 2 of wlansync, F5)
+  // a magnitude of 10^4 or more reads with an SI prefix (4G, never 4000000000; review 2 of the sync demo, F5)
   const SI = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]];
   // The y ticks [{t, v}] top to bottom over the visible [lo, hi], by niceTicks (the full view's ends are ticks: line
   // widens its range by the same routine), the top one with the axis's unit when one is declared. A tick of an SI
@@ -188,11 +188,24 @@ const Plots = (() => {
     if (out.length && unit) out[0].t += " " + unit;
     return out;
   }
+  // The ticks of an axis with ``log: true`` ([{t, v}] upwards): the powers of ten, with 2 and 5 times them where fewer
+  // than three show, thinned to ``most``; a linear axis's ticks where the range is too short for two of those.
+  function logTicks(lo, hi, most) {
+    const at = (ms) => { const out = []; for (let k = Math.floor(Math.log10(lo)); k <= Math.log10(hi) + 1; k++) for (const m of ms) { const v = m * 10 ** k; if (v >= lo * (1 - 1e-9) && v <= hi * (1 + 1e-9)) out.push(v); } return out; };
+    let vals = at([1]);
+    if (vals.length < 3) vals = at([1, 2, 5]);
+    if (vals.length < 2) { const n = niceTicks(lo, hi, most, false); return n ? n.vals.filter((v) => v > 0).map((v) => ({ v, t: tickText(v, n.d) })) : []; }
+    const by = Math.ceil(vals.length / most);
+    return vals.filter((_, i) => i % by === 0).map((v) => {
+      const [k, pre] = v >= 1e4 ? SI.find(([s]) => v >= s * (1 - 1e-9)) : [1, ""];
+      return { v, t: num(v / k, Math.max(0, -Math.floor(Math.log10(v / k) + 1e-9))) + pre };
+    });
+  }
   // The y ticks' grid lines and labels at their values; canvas.yTicks: the ticks drawn.
-  function yAxis(ctx, ticks, lo, hi, L, T, pw, ph) {
+  function yAxis(ctx, ticks, lo, hi, L, T, pw, ph, Y = (v) => T + ph * (1 - (v - lo) / (hi - lo))) {
     ctx.fillStyle = FIG.axis;
     for (const { t, v } of ticks) {
-      const y = T + ph * (1 - (v - lo) / (hi - lo));
+      const y = Y(v);
       gridLine(ctx, L, y, L + pw, y);
       ctx.fillText(t, 2, y + 4, L - 6);
     }
@@ -323,7 +336,8 @@ const Plots = (() => {
     (marks.markers || []).forEach((k, n) => {
       // a marker on the frame's edge (the window's first or last sample) is drawn 1 px inside it, where it shows
       const x0 = X(k.i), x = x0 >= L - 0.5 && x0 < L + 1 ? L + 1 : x0 <= L + pw + 0.5 && x0 > L + pw - 1 ? L + pw - 1 : x0;
-      ctx.strokeStyle = colors[n % colors.length]; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+      const kind = marks.markers.findIndex((o) => o.label === k.label);   // markers of one name share a colour
+      ctx.strokeStyle = colors[kind % colors.length]; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
       // a label wider than the plot (a phone's) reads as its marker's name and sample ("trigger 401": the words up to
       // its first ':' or ';'), the sentence left to the caption; only a name still too wide is cut, so no label is
       // wider than its plot and none ends mid-sentence (visitor review 7, finding 2)
@@ -544,6 +558,109 @@ const Plots = (() => {
   // and opacity by its count (cells' scale), at a visible least size: a cell's own size when the cloud is dense,
   // larger the fewer cells are occupied (visitor review 4: at high SNR the 1664 tones of RX-PHY fill 16 of 128 x 128
   // cells, and drawn one cell each they inked 1.3 % of the glance). The reference points are marked over them.
+  // A chart with two axes (v.x, v.y: {min, max, unit, label}): an image of bytes (v.data, v.shape [rows from y's minimum up, cols]) or none, lines
+  // ({points, tone, label, dash}) and marks ({x, y, label, tone, shape: dot | ring | square | triangle}) on top; v.equal: a metre is as long both ways;
+  // v.cursor: the time now. Optional: v.palette, the image's colours (paletteOf), its pixels then not smoothed; v.bare: no axis numbers;
+  // v.blank: words in place of a picture that has nothing in it.
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const NAMED = { grey: ["#000000", "#ffffff"], signed: ["#6aabf1", "#257de0", "#383838", "#dc3c3d", "#f7a08f"] };   // signed: less, none (128), more
+  // The 256 colours of a palette: a name above or a list of 2 to 256 "#rrggbb", blended evenly between them; a list of 256 is
+  // a colour a byte value. null for anything else: the picture then wears the page's own colours.
+  function paletteOf(p) {
+    const list = Array.isArray(p) ? p : Object.hasOwn(NAMED, p) ? NAMED[p] : null;
+    if (!list || list.length < 2 || list.length > 256 || !list.every((c) => HEX.test(c))) return null;
+    const rgb = list.map((c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16))), n = rgb.length - 1;
+    // byte 128 is the middle stop of an odd list: 0..128 spans its first half, 128..255 its second
+    const at = (k) => (list.length === 256 ? k : n % 2 ? (k / 255) * n : k <= 128 ? (k / 128) * (n / 2) : n / 2 + ((k - 128) / 127) * (n / 2));
+    return Array.from({ length: 256 }, (_, k) => {
+      const x = at(k), i = Math.min(Math.floor(x), n - 1), f = x - i;
+      return rgb[i].map((c, j) => Math.round(c + (rgb[i + 1][j] - c) * f));
+    });
+  }
+  function blankWords(ctx, words, L, T, pw, ph) {    // centred, a line as wide as the plot takes
+    ctx.save();
+    ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#ffffff";
+    const lines = [""];
+    for (const w of String(words).split(/\s+/)) {
+      const longer = `${lines[lines.length - 1]} ${w}`.trim();
+      if (ctx.measureText(longer).width <= pw - 16 || !lines[lines.length - 1]) lines[lines.length - 1] = longer; else lines.push(w);
+    }
+    lines.forEach((s, i) => ctx.fillText(s, L + pw / 2, T + ph / 2 + (i - (lines.length - 1) / 2) * 20, pw - 8));
+    ctx.restore();
+  }
+  function chart(canvas, v, opt = {}) {
+    const [ctx, w, h] = fit(canvas);
+    const axes = opt.axes !== false, colors = COLORS();
+    let L = axes ? 46 : 2, T = axes ? 6 : 2, pw = w - L - (axes ? 6 : 2), ph = h - T - (axes ? 16 : 2);
+    frame(ctx, w, h, L, T, pw, ph);
+    canvas.plotBox = { L, T, pw, ph };
+    if (!v) return;
+    let { min: x0, max: x1 } = v.x, { min: y0, max: y1 } = v.y;
+    const logX = v.x.log === true && x0 > 0 && x1 > x0, logY = v.y.log === true && y0 > 0 && y1 > y0;   // a range with a zero in it stays linear
+    if (v.equal && !logX && !logY) {                 // widen the axis with room to spare
+      const m = Math.max((x1 - x0) / pw, (y1 - y0) / ph), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      [x0, x1, y0, y1] = [cx - m * pw / 2, cx + m * pw / 2, cy - m * ph / 2, cy + m * ph / 2];
+    }
+    const X = logX ? (x) => L + pw * Math.log(x / x0) / Math.log(x1 / x0) : (x) => L + pw * (x - x0) / (x1 - x0);
+    const Y = logY ? (y) => T + ph * (1 - Math.log(y / y0) / Math.log(y1 / y0)) : (y) => T + ph * (1 - (y - y0) / (y1 - y0));
+    const on = ([x, y]) => (!logX || x > 0) && (!logY || y > 0);          // zero and below have no place on a log axis
+    const image = v.data && v.shape, palette = image ? paletteOf(v.palette) : null;
+    if (v.blank && !image) { ctx.fillStyle = "#191919"; ctx.fillRect(L, T, pw, ph); }
+    if (image) {
+      const [rows, cols] = v.shape, img = new ImageData(cols, rows);
+      const lut = palette || Array.from({ length: 256 }, (_, k) => heat(k / 255));
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const [R, G, B] = lut[v.data[(rows - 1 - r) * cols + c]], o = (r * cols + c) * 4;
+        img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 255;
+      }
+      const off = document.createElement("canvas");
+      off.width = cols; off.height = rows;
+      off.getContext("2d").putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = !palette;
+      const [px, py, qx, qy] = [X(v.x.min), Y(v.y.max), X(v.x.max), Y(v.y.min)];   // on its own range: an axis widened by v.equal is wider than it
+      ctx.drawImage(off, px, py, qx - px, qy - py);
+    }
+    if (axes && !v.bare) {
+      const yt = logY ? logTicks(y0, y1, 6).reverse() : yTicks(y0, y1, v.y.unit), xt = logX ? logTicks(x0, x1, Math.max(2, Math.min(5, Math.floor(pw / 64)))) : null;
+      if (logY && yt.length && v.y.unit) yt[0].t += " " + v.y.unit;
+      if (xt && xt.length && v.x.unit) xt[xt.length - 1].t += " " + v.x.unit;
+      yAxis(ctx, yt, y0, y1, L, T, pw, ph, Y);
+      ctx.fillStyle = FIG.axis;
+      xAxis(ctx, { min: x0, max: x1, unit: v.x.unit }, FULL, L, pw, h, xt && xt.map((k) => ({ ...k, f: (X(k.v) - L) / pw })));
+    }
+    const tone = (k) => (image && !k ? "#ffffff" : colors[(k || 0) % colors.length]);
+    clipTo(ctx, L, T, pw, ph);
+    for (const l of v.lines || []) {
+      ctx.strokeStyle = tone(l.tone); ctx.lineWidth = axes ? 1.8 : 1.4; ctx.setLineDash(l.dash ? [5, 3] : []);
+      ctx.beginPath();
+      l.points.forEach(([x, y], k) => { if (on([x, y])) (k && on(l.points[k - 1]) ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))); });
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (v.cursor != null) { ctx.strokeStyle = image ? "#ffffff" : FIG.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(v.cursor), T); ctx.lineTo(X(v.cursor), T + ph); ctx.stroke(); }
+    const r = axes ? 5 : 3, marks = (v.marks || []).filter((m) => on([m.x, m.y])), placed = marks.map((m) => ({ lx: X(m.x) - r, ly: Y(m.y) + 4, tw: 2 * r }));   // no label over a mark
+    for (const m of marks) {
+      const x = X(m.x), y = Y(m.y);
+      ctx.fillStyle = ctx.strokeStyle = m.shape === "ring" ? (image && !(palette && m.tone) ? "#ffffff" : tone(m.tone)) : tone(m.tone);
+      ctx.lineWidth = 1.6; ctx.beginPath();
+      if (m.shape === "square") ctx.rect(x - r, y - r, 2 * r, 2 * r);
+      else if (m.shape === "triangle") { ctx.moveTo(x, y - r - 1); ctx.lineTo(x + r + 1, y + r); ctx.lineTo(x - r - 1, y + r); ctx.closePath(); }
+      else ctx.arc(x, y, m.shape === "ring" ? r + 3 : r, 0, 2 * Math.PI);
+      if (m.shape === "ring") ctx.stroke(); else ctx.fill();
+      if (!axes || !m.label) continue;
+      const tw = ctx.measureText(m.label).width, lx = x + r + 4 + tw > L + pw ? x - r - 4 - tw : x + r + 4;
+      let ly = Math.min(Math.max(y + 4, T + 12), T + ph - 4);
+      // the nearest free line, below first: a fixed list of places, so a full plot ends the search (labels may then meet)
+      const taken = (at) => placed.some((q) => Math.abs(q.ly - at) < 12 && lx < q.lx + q.tw + 4 && q.lx < lx + tw + 4);
+      const free = Array.from({ length: 17 }, (_, k) => ly + 12 * (k % 2 ? (k + 1) / 2 : -k / 2)).find((at) => at >= T + 12 && at <= T + ph - 4 && !taken(at));
+      if (free != null) ly = free;
+      placed.push({ lx, ly, tw });
+      ctx.fillStyle = palette ? "#ffffff" : FIG.axis; ctx.fillText(m.label, lx, ly);
+    }
+    ctx.restore();
+    if (axes && v.blank && !image) blankWords(ctx, v.blank, L, T, pw, ph);
+    canvas.chart = { lines: (v.lines || []).length, marks: (v.marks || []).length, image: !!image };
+  }
   function density(canvas, v, view = FULL) {
     const [ctx, w, h] = fit(canvas);
     frame(ctx, w, h, 0, 0, w, h);
@@ -583,7 +700,8 @@ const Plots = (() => {
 
   // a labelled strip of named spans with sizes, one row each (v.rows [{label, spans [{name, size, mark}]}], v.unit):
   // a span's width its size; its name (and size, in a panel) inside it where it fits; a row with a marked span dims
-  // the rest. Any segmentation draws with it: frame fields, fragments, transport or code blocks, a slot's symbols.
+  // the rest. Any segmentation draws with it: frame fields, fragments, a packet's parts.
+  const TONES = { ok: "#2ca02c", fail: "#c27a00", idle: "#dfe3e8" };   // passed, failed, waiting: the tiles' colours
   function segments(canvas, v, opt = {}) {
     const [ctx, w, h] = fit(canvas), rows = (v && v.rows) || [];
     if (!rows.length) return;
@@ -591,16 +709,17 @@ const Plots = (() => {
     ctx.font = `${px}px ${getComputedStyle(document.body).fontFamily}`; ctx.textBaseline = "middle";
     rows.forEach((row, r) => {
       const y = r * rh, total = row.spans.reduce((a, s) => a + s.size, 0) || 1, marked = row.spans.some((s) => s.mark);
-      if (head) { ctx.fillStyle = css("--muted"); ctx.fillText(`${row.label}: ${total} ${v.unit || ""}`, 2, y + head / 2); }
+      if (head) { ctx.fillStyle = css("--muted"); ctx.fillText(row.bare ? row.label : `${row.label}: ${qty(total, v.unit || "")}`, 2, y + head / 2); }
       let x = 0;
       row.spans.forEach((s, k) => {
         const sw = (s.size / total) * w;
         ctx.globalAlpha = !marked || s.mark ? 0.9 : 0.35;
-        ctx.fillStyle = colors[k % colors.length];
+        ctx.fillStyle = TONES[s.tone] || colors[(s.tone ?? k) % colors.length];   // tone: spans of one kind share a colour; a word: an outcome's
         ctx.fillRect(x, y + head, Math.max(1, sw - 1), rh - head - 2);
         ctx.globalAlpha = 1;
-        const t = head ? `${s.name} ${s.size}` : s.name;
-        if (ctx.measureText(t).width < sw - 4) { ctx.fillStyle = "#fff"; ctx.fillText(t, x + 2, y + head + (rh - head - 2) / 2); }
+        const says = s.text != null ? (head ? [s.text, s.short || ""] : [""]) : [head ? `${s.name} ${s.size}` : s.name];   // text: the span's own words; short: where they do not fit
+        const t = says.find((q) => q && ctx.measureText(q).width < sw - 4);
+        if (t) { ctx.fillStyle = s.tone === "idle" ? "#444" : "#fff"; ctx.fillText(t, x + 2, y + head + (rh - head - 2) / 2); }
         x += sw;
       });
     });
@@ -703,11 +822,13 @@ const Plots = (() => {
       if (typeof w.value === "string" || typeof w.reference === "string") out.difference = w.difference ?? "";
       return [r, v, out, code];
     });
-    const shown = keys.filter((k) => k === "name" || cells.some(([, , o]) => o[k] !== ""));
+    // a column that says "—" in every row of a table without references says nothing: it is not drawn
+    const bare = (k) => (k === "reference" || k === "difference") && cells.every(([r, , o]) => (r.words || {}).reference === "—" && o[k] === "—");
+    const shown = keys.filter((k) => k === "name" || (!bare(k) && cells.some(([, , o]) => o[k] !== "")));
+    const head = document.createElement("tr");
     // Narrow panels keep the displayed data columns together; only a verdict gets its own line.
     const columns = shown.filter((k) => k !== "verdict").map((k) => k === "name" ? "minmax(0, 1.3fr)" : "minmax(0, 1fr)");
     t.style.setProperty("--estimate-columns", columns.join(" "));
-    const head = document.createElement("tr");
     shown.forEach((k) => { cell(head, "th", k).className = "est-" + k; });   // a cell names its column (style.css)
     t.append(head);
     for (const [r, v, out, code] of cells) {
@@ -737,7 +858,7 @@ const Plots = (() => {
     if (e && Array.isArray(e.rows)) return estimateRows(el, e.rows, e.note);
     // a missing number reads "—" with its reason, by the one formatter: where the receiver stopped when it stopped,
     // else the quantity's own absence (visitor review 4: "SNR (est.) —" said nothing)
-    const failed = e && e.stage_failed ? `failed at ${e.stage_failed}` : "";
+    const failed = e && e.stage_failed ? `failed at ${String(e.stage_failed).replace(/_/g, " ")}` : "";
     const fmt = (v, d, u, own) => num(v, d, u, failed || own), lsig = failed || "no L-SIG decoded in this packet";
     const items = e ? [["format", e.format || absent(failed || "no format detected")],
       ["CFO", fmt(e.cfo_hz == null ? null : e.cfo_hz / 1e3, 2, "kHz", "no CFO estimate in this packet")],
@@ -752,7 +873,7 @@ const Plots = (() => {
     }));
   }
 
-  return { num, sig, qty, row, verdictOf, verdictText, fit: keep(fit), line: keep(line), waterfall: keep(waterfall), persistence: keep(persistence),
+  return { num, sig, qty, row, verdictOf, verdictText, fit: keep(fit), line: keep(line), waterfall: keep(waterfall), persistence: keep(persistence), chart: keep(chart),
     constellation: keep(constellation), density: keep(density), grid: keep(grid), segments: keep(segments),
     raster: keep(raster), hex, estimates, keep, COLORS, colorName, PARULA, niceTicks, xTicks, yTicks, cells };
 })();

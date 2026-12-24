@@ -28,6 +28,22 @@ const Knobs = (() => {
   const word = (k, a) => String((k.labels || {})[a] ?? a);   // a value's label (a capture's title), else the value
   const el = (tag, cls, attrs) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, attrs || {});
 
+  // a message beside a setting: a refusal, or a box left without a number
+  function say(wrap, text) {
+    if (!wrap) return;
+    const r = wrap.querySelector(".said") || el("small", "reason said");
+    r.textContent = text; r.setAttribute("role", "status"); wrap.append(r);
+  }
+  // a typed number goes; an emptied box is no number (never a 0): it shows the value in force again, and says so
+  function typed(box, k, send, before = () => {}) {
+    const v = box.value.trim() === "" ? NaN : Number(box.value);
+    if (Number.isFinite(v)) { before(); send(v); return; }
+    box.value = String(k.value);
+    send("");
+    say(box.closest(".knob"), `no number typed: it stays at ${show(k.value, k)}`);
+  }
+
+  const SWIPE_PX = 6;                 // a finger's first movement: what it is for
   function slider(k, send, steps) {   // steps: the allowed values when the knob is a choice of numbers
     const box = el("div", "slide");
     const range = el("input", "", { type: "range" });
@@ -50,8 +66,24 @@ const Knobs = (() => {
       range.setAttribute("aria-valuetext", show(v, k));
     };
     readout();
-    range.addEventListener("input", readout);   // the readout follows the drag; nothing is sent until release
+    // A finger takes the slider only when it moves sideways first, or taps it. The browser puts the thumb under it at
+    // once; where the touch turns out to be a swipe that scrolls the page (it cancels the pointer) the value goes back.
+    let touch = null;
+    range.addEventListener("pointerdown", (e) => { touch = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY, was: range.value, own: false, off: false } : null; });
+    range.addEventListener("pointermove", (e) => {
+      if (!touch || touch.own || touch.off) return;
+      const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y);
+      if (Math.max(dx, dy) < SWIPE_PX) return;
+      if (dx > dy) { touch.own = true; readout(); } else touch.off = true;
+    });
+    const over = () => { const t = touch; setTimeout(() => { if (touch === t) touch = null; }, 300); };   // after the change it may bring; then keys and a screen reader have the slider
+    const back = () => { range.value = touch.was; readout(); };
+    range.addEventListener("pointercancel", () => { if (touch && !touch.own) { touch.off = true; back(); } over(); });
+    range.addEventListener("pointerup", () => { if (touch && touch.off) back(); over(); });
+    range.addEventListener("input", () => { if (!touch || touch.own) readout(); });   // the readout follows the drag; nothing is sent until release
     range.addEventListener("change", () => {
+      if (touch && touch.off) return back();
+      readout();
       if (steps && why[current()]) {           // a greyed choice: go to the nearest one that is offered
         const i = Number(range.value);
         const ok = steps.map((a, j) => j).filter((j) => !why[steps[j]]).sort((a, b) => Math.abs(a - i) - Math.abs(b - i));
@@ -60,7 +92,7 @@ const Knobs = (() => {
       }
       send(steps ? String(current()) : current());
     });
-    if (!steps) exact.addEventListener("change", () => { range.value = exact.value; send(Number(exact.value)); });
+    if (!steps) exact.addEventListener("change", () => typed(exact, k, send, () => { range.value = exact.value; }));
     range.name = k.name;
     box.append(range, exact);
     return [box, [range, exact]];
@@ -107,7 +139,8 @@ const Knobs = (() => {
       input.addEventListener("change", () => {
         const f = input.files && input.files[0];
         if (!f) return;
-        Media.encode(f, k).then(send, (e) => { const r = wrap.querySelector(".reason") || el("span", "reason"); r.textContent = e.message; wrap.append(r); });
+        Media.encode(f, k).then(send, (e) => { const r = wrap.querySelector(".reason") || el("span", "reason"); r.textContent = e instanceof DOMException ? "this file could not be read as a picture or a video; what was playing still plays" : e.message; wrap.append(r);
+          const m = document.querySelector("#insp-msg"); if (m) m.textContent = ""; });
       });
       [body, parts, kind] = [input, [input], "upload"];
     } else if (k.type === "camera") {   // the page's camera (media.js): capture sends one frame, live the next as each is received
@@ -153,7 +186,7 @@ const Knobs = (() => {
       [body, parts] = slider(k, send); kind = "slider";
     } else {
       const input = el("input", "", { type: "number", min: k.min, max: k.max, step: k.step, value: k.value, name: k.name });
-      input.addEventListener("change", () => send(Number(input.value)));
+      input.addEventListener("change", () => typed(input, k, send));
       [body, parts, kind] = [input, [input], "number"];
     }
     wrap.dataset.kind = kind;
@@ -222,5 +255,5 @@ const Knobs = (() => {
     root.append(f);
   }
 
-  return { render, renderStage };
+  return { render, renderStage, say };
 })();

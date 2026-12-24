@@ -36,6 +36,14 @@ def test_one_version_everywhere():
     assert text.split("held by tests/test_release.py -->\n")[1].split("<!-- /releases -->")[0] == R.notes(R.load())
 
 
+def test_the_citation_names_the_newest_release():
+    """CITATION.cff; an undated next release (a lab checkout) leaves its version and date to tools/release_cut.py."""
+    newest = next(r for r in R.load() if r["date"])
+    cite = dict(re.findall(r'^([\w-]+): "?(.*?)"?$', (REPO / "CITATION.cff").read_text(), re.M))
+    assert (cite["version"], cite["date-released"]) == (newest["version"], newest["date"])
+    assert cite["title"] == "RadioLab" and cite["license"] == "Apache-2.0" and "preferred-citation" not in cite
+
+
 @pytest.mark.skipif((REPO / "open").is_dir(), reason="a lab checkout may hold the next release undated; the "
                     "published tree (which carries no open/ manifest) never does")
 def test_a_published_tree_is_a_dated_release():

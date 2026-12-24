@@ -19,7 +19,8 @@ False) tx and channel run as ever; rx emits nothing (no bytes, no model views) a
 ``NO_RX``, a state of its own that is never a decode failure, and the run reports no throughput (it would time no
 receiver).
 
-    python -m radiolab.demos.wifi                     # record, process, write reports/throughput.json
+    python -m radiolab.demos.wifi                     # record, process, print each status and the speed
+    python -m radiolab.demos.wifi --report FILE       # ... and write the measured throughput to FILE
     python -m radiolab.demos.wifi --serve --port 8091 # ... then animate at http://127.0.0.1:8091/
 """
 from __future__ import annotations
@@ -40,6 +41,7 @@ from ..models import wifi as model
 from ..models.wifi.tx_model import lltf
 from ..views import compute
 from . import catalogue, wifi_stages
+from .wifi_kinds import LABELS
 from .throughput import REPORT, write_throughput  # noqa: F401  (re-exported)
 
 RATE_HZ = 20e6
@@ -98,7 +100,7 @@ def estimates(taps: dict) -> dict:
         out["snr_db"] = float(10 * np.log10(np.mean(np.abs(taps["chanest"]) ** 2) / taps["noise_var_est"]))
     if isinstance(taps.get("lsig"), dict):
         out["lsig_mbps"], out["lsig_length"] = taps["lsig"].get("mbps"), taps["lsig"].get("length")
-    out["stage_failed"] = taps.get("stage_failed") or None
+    out["stage_failed"] = LABELS.get(taps.get("stage_failed"), taps.get("stage_failed")) or None    # the name a visitor reads
     return out
 
 
@@ -392,7 +394,8 @@ def main(argv=None) -> int:
     ap.add_argument("--packets", type=int, default=12)
     ap.add_argument("--snr-db", type=float, default=25.0)
     ap.add_argument("--cache", type=Path, default=None, help="cache directory (default: a new temporary one)")
-    ap.add_argument("--report", type=Path, default=REPORT, help="throughput report (written from the run record)")
+    ap.add_argument("--report", type=Path, default=None, metavar="FILE",
+                    help="write the measured throughput to FILE (default: no file)")
     ap.add_argument("--rtl-origin", default=None, help="a hosted Wi-Fi RX gateway origin: adds the rtl backend")
     ap.add_argument("--invitation", type=Path, default=None, help="the gateway invitation file you were given")
     ap.add_argument("--rtl-case", default="htmf_bcc_mcs3_l100", help="the gateway request's configuration id")
@@ -438,9 +441,9 @@ def main(argv=None) -> int:
     tally: dict[str, int] = {}
     for r in rec["per_packet"]:
         tally[r["status"]] = tally.get(r["status"], 0) + 1
-    report = write_throughput(rec, args.report) if wifi_stages.AVAILABLE else None
+    report = write_throughput(rec, args.report) if args.report and wifi_stages.AVAILABLE else None
     print(json.dumps({"packets": rec["packets"], "status": tally, "wall_s": rec["wall_s"],
-                      "packets_per_s": rec["packets_per_s"] if report else None, "run_record": str(cache / "run.json"),
+                      "packets_per_s": rec["packets_per_s"] if wifi_stages.AVAILABLE else None, "run_record": str(cache / "run.json"),
                       "throughput": report and str(report)}), file=sys.stdout)
     if not wifi_stages.AVAILABLE:
         print(f"rx: {wifi_stages.NOTE}", file=sys.stderr)

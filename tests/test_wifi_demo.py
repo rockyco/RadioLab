@@ -127,3 +127,14 @@ def test_a_math_run_keeps_the_other_backends_throughput(default_run, tmp_path):
     path.write_text(json.dumps({"backend": "math", "rtl": {"backend": "rtl", "packets_per_s": 2.9}}))
     t = json.loads(wifi.write_throughput(rec, path).read_text())
     assert t["rtl"] == {"backend": "rtl", "packets_per_s": 2.9} and t["backend"] == "math"
+
+
+def test_a_plain_run_changes_no_report_and_prints_its_speed(tmp_path, capsys):
+    tracked = Path(__file__).resolve().parents[1] / "reports/throughput.json"
+    before = tracked.read_bytes(), tracked.stat().st_mtime_ns
+    assert wifi.main(["--packets", "1", "--cache", str(tmp_path / "a")]) == 0
+    said = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert (tracked.read_bytes(), tracked.stat().st_mtime_ns) == before
+    assert said["throughput"] is None and said["packets_per_s"] > 0
+    assert wifi.main(["--packets", "1", "--cache", str(tmp_path / "b"), "--report", str(tmp_path / "t.json")]) == 0
+    assert json.loads((tmp_path / "t.json").read_text())["packets"] == 1

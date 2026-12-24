@@ -7,6 +7,7 @@ import math
 import socket
 import sys
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -335,3 +336,46 @@ def test_a_stream_keeps_its_run_while_a_chain_is_rebuilt(live):
         finally:
             live.session = held
     assert first[0] == "session" and len(rest) > 1
+
+
+@pytest.mark.private
+def test_a_refused_backend_is_never_taken_up_later_without_a_click(tmp_path, monkeypatch):
+    """A switch the profile refuses is refused once: the runs and settings after it stay on the backend that runs, also
+    once the refused one could run (found 2026-12-24: every loop asked for it again, and the page changed by itself)."""
+    live = Live(tmp_path, {"tx": {"packets": 1}})
+    why = {"now": "it cannot run at these settings"}
+    monkeypatch.setattr(live, "switch_refused", lambda backend: why["now"])
+    monkeypatch.setattr(live, "extra_backends", lambda: ["rtl"])
+    real, asked = live.factory, []
+    monkeypatch.setattr(live, "factory", lambda backend=None: (asked.append(backend), real(backend))[1])
+    srv = server.make_server(live.factory, port=0, control=live.control, loop=True, next_run=live.next_run)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with socket.create_connection(srv.server_address, timeout=10) as s:
+            _handshake(s, "/ws?rate=20&backend=rtl")
+            first = _some(s, 3.0)
+            why["now"] = None                                  # the refused backend could run from here on
+            s.sendall(_masked(1, json.dumps({"cmd": "set", "block": "channel", "param": "snr_db", "value": 30}).encode()))
+            later = _some(s, 4.0)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    said = [h for h, _ in first + later if h["view"] == "status" and h["state"] == "refused"]
+    assert len(said) == 1 and said[0]["message"] == "it cannot run at these settings"
+    headers = [h for h, _ in first + later if h["view"] == "session"]
+    assert len(headers) >= 3 and {h["backend"] for h in headers} == {"math"}, [h["backend"] for h in headers]
+    assert asked[0] == "rtl" and "rtl" not in asked[1:]
+
+
+def _some(s, seconds):
+    """What arrives in ``seconds`` of a looping stream."""
+    out, end = [], time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        s.settimeout(left)
+        try:
+            op, data = _read_frame(s)
+        except socket.timeout:
+            break
+        if op == 2:
+            out.append(protocol.decode(data))
+    return out

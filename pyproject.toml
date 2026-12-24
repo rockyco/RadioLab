@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "algosilicon-radio-lab"
-version = "0.3.2"
+version = "0.3.3"
 description = "Radio flowgraphs whose blocks run on a math model, hosted RTL or an FPGA board, with one view."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -16,11 +16,9 @@ dependencies = ["numpy"]
 [project.optional-dependencies]
 zmq = ["pyzmq"]
 crypto = ["cryptography"]          # CCMP (radiolab.mac80211.ccmp); without it encryption says unavailable
-test = ["pytest"]
+test = ["pytest", "setuptools>=70.1"]     # setuptools: tests/test_packaging.py builds a wheel
 
-[tool.setuptools.packages.find]
-include = ["radiolab*"]
-
+# the packages, and the page and pictures kept outside them: setup.py and MANIFEST.in
 [tool.setuptools.package-data]
 "radiolab" = ["releases.json"]
 "radiolab.demos" = ["chains/*.json"]

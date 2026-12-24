@@ -84,7 +84,7 @@ def view_state(state: dict, views: dict) -> dict:
     return state
 
 
-REBUILT_SAYS = ("as rebuilt from the MPDUs that arrived: a green cell a fragment in, a grey one lost (its octets "
+REBUILT_SAYS = ("as rebuilt from the MPDUs that arrived: a green cell a fragment in, a light green one held until its MSDU is whole, a grey one lost (its octets "
                 "0x80), a pale one not yet in; a cell per MPDU, labelled sequence/fragment number.")
 
 
