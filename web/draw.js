@@ -476,7 +476,7 @@ $("#play").addEventListener("click", (e) => {
   send({ cmd: pause ? "pause" : "play" });
   showStream();
 });
-$("#speed").addEventListener("change", (e) => send({ cmd: "rate", value: Number(e.target.value) }));
+$("#speed").addEventListener("change", (e) => { S.sped = S.paced = true; send({ cmd: "rate", value: Number(e.target.value) }); });
 $("#backend").addEventListener("change", (e) => setKnob("rx", "backend", e.target.value));
 
 // after the last script: a first message handled before inside.js was there threw (slow line, busy machine)

@@ -208,13 +208,23 @@ A session runs in three steps: **record** (the source and transmitter output, an
 - `reports` (3 files): cross-validation and throughput reports
 - `data` (11 files): recorded evidence data that the Wi-Fi demo's views replay
 - `examples` (3 files): a new block and a new demo, as docs/EXTENDING.md builds them
-- `tests` (79 files): the test suite and the boundary check
+- `tests` (84 files): the test suite and the boundary check
 
 Everything else is listed under What is commercial; `tests/boundary.py` fails if any of it appears in the tree.
 
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.5 (2026-12-25): Menus that keep what was chosen, and a page that says it is loading
+
+- A backend, a preset and a speed chosen one after another all hold, in every order, also while a run is still loading. Before, the later answer could put the backend back, and a speed chosen while a stream opened was shown but not played.
+- A preset that names its own backend still runs on it. The server's answer to a settings preset says so in a new field, keeps_backend.
+- The menu names the preset that was picked from the pick on, not the old one until the run is there.
+- While a run loads, the status and the open panel say so. When no run comes, the panel gives the reason: not connected, or waiting for a place.
+- A reader who has scrolled down keeps the place until the new run is there, however long it takes to load.
+- An address with ?rate= sets the first speed only; a speed the visitor chose later stays.
+- A received picture kept from an earlier run says how many of its fragments it has, and is no longer called whole when some are missing.
+
 ### 0.3.4 (2026-12-24): The Wi-Fi sync demo beside the Wi-Fi link
 
 - The public server (radiolab.demos.wifi_public) serves the wlansync demo at /wlansync/ beside the Wi-Fi demo at /, when a wlansync folder with its data lies beside the --gallery file; without one the page is as before.

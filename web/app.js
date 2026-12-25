@@ -52,14 +52,17 @@ function reset(keepSel) {
   document.querySelectorAll(".badges").forEach((b) => b.replaceChildren());
 }
 
-// A visitor reading below the graph keeps their place when a new stream's graph is taller or shorter: for PLACE_S the page
+// A visitor reading below the graph keeps their place when a new stream's graph is taller or shorter: until PLACE_S after the run came the page
 // moves by as much as the block's heading did. Never a page at its top; a scroll, a pick, a key or a press ends it.
 const PLACE_S = 5;
 let place = null, placed = 0;      // the heading's height on the page while it is followed
 const headingAt = () => $(".insp-head").getBoundingClientRect().top + window.scrollY;
 function keepPlace() {
   place = window.scrollY > 0 && headingAt() - window.scrollY < window.innerHeight / 2 ? headingAt() : null;
-  clearTimeout(placed); placed = setTimeout(() => { place = null; }, PLACE_S * 1000);
+  clearTimeout(placed);
+  let left = 2 * PLACE_S;            // half seconds, counted from when the run is there: a slow one moves the graph late
+  const follow = () => { left = $("#run-wait") ? 2 * PLACE_S : left - 1; if (left > 0) placed = setTimeout(follow, 500); else place = null; };
+  placed = setTimeout(follow, 500);
 }
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { place = null; }, { capture: true, passive: true });
 if (typeof ResizeObserver === "function") new ResizeObserver(() => {
@@ -83,16 +86,21 @@ function decode(buf) {
 // ``kept``: a stream reopened by the page (a lost link, a return) leaves what it shows until the new one speaks.
 function connect(backend, kept = false) {
   if (sock) { sock.onclose = null; sock.onmessage = null; sock.close(); }
-  const fresh = () => { kept = false; S.back = S.sel || S.back; reset(false); S.epoch = NaN; };   // (a try that found no stream chose none) the block a visitor reads stays open over a preset or backend change, where the new run has it
+  const fresh = () => { kept = false; S.back = S.sel || S.back; reset(false); S.epoch = NaN;
+    const m = document.createElement("p");      // until the run speaks (setStatus words it): an empty page reads as a dead one
+    m.id = "run-wait"; m.className = "ge-msg"; $("#panels").replaceChildren(m); };   // (a try that found no stream chose none) the block a visitor reads stays open over a preset or backend change, where the new run has it
   $("#replay-end").hidden = true; S.refused = null;
   if (!kept || S.unsent.size) waits();        // a new stream: the last one's messages (a refusal) are done; a reopen leaves
                                               // them where they are: a line that goes moves what is read
   adrift();
+  S.closed = false;
   if (!kept) fresh();                         // a new connection counts its runs from 1
-  S.closed = false; Presence.say("");
+  if ($("#run-wait")) setStatus("loading the run");
+  Presence.say("");
   S.asked = backend;                          // what the page reopens when it resumes (presence.js)
   const q = new URLSearchParams();
-  q.set("rate", new URLSearchParams(location.search).get("rate") || $("#speed").value);
+  const rate = (!S.paced && new URLSearchParams(location.search).get("rate")) || $("#speed").value;   // the address names it until the visitor does
+  q.set("rate", rate);
   if (backend) q.set("backend", backend);
   q.set("v", VISITOR);
   const scheme = location.protocol === "https:" ? "wss://" : "ws://";
@@ -102,7 +110,8 @@ function connect(backend, kept = false) {
   sock.binaryType = "arraybuffer";
   let opened = false;
   heard(); queued = 0;
-  sock.onopen = () => { opened = true; setStatus("connected"); Presence.opened(); };
+  sock.onopen = () => { opened = true; setStatus($("#run-wait") ? "loading the run" : "connected"); Presence.opened();
+    if (S.paced && $("#speed").value !== rate) send({ cmd: "rate", value: Number($("#speed").value) }); };   // chosen while it opened
   sock.onclose = (event) => {
     adrift();
     S.closed = true;
@@ -195,7 +204,7 @@ function resent(h) {      // the answer to it: true where it is put off
 }
 
 function send(cmd) { if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(cmd)); }
-function setStatus(text) { $("#status").textContent = text; }
+function setStatus(text) { $("#status").textContent = text; const m = $("#run-wait"); if (m) m.textContent = S.closed ? `No run yet: ${text}.` : "Loading the run."; }
 // The status word: the backend's own basis as its session header states it ("live": a board session as it runs;
 // "computed": a run computed first, then played; "replay": a recording), with what made it when the profile says so
 // (``stream_of``: the model, the RTL), "paused" while the visitor or a hidden tab holds the stream; the last packet beside it.
@@ -232,7 +241,8 @@ function onSession(h) {
   S.refusedBackends = h.refused_backends || {};
   // the menu lists only what runs here: a backend this host refuses is not offered (a set of it still gets its sentence)
   sel.replaceChildren(...names.map((n) => new Option((!Array.isArray(backends) && backends[n] && backends[n].title) || n, n)));   // the profile's words for it, else its name
-  sel.value = names.includes(h.backend) ? h.backend : names[0] || "";
+  const shown = ChainPresets.wanted() || h.backend;            // a choice waiting for a preset stays in the menu
+  sel.value = names.includes(shown) ? shown : names[0] || "";
   Sub.recode();
   sel.disabled = names.length < 2;
   if (h.backend_title) sel.title = h.backend_title;
@@ -481,7 +491,7 @@ function setKnob(block, param, value) {
     setStatus("refused"); note(S.refusedBackends[value], true); Presence.say(S.refusedBackends[value]);
     return;
   }
-  if (block === "rx" && param === "backend") { $("#backend").value = value; return connect(value); }
+  if (block === "rx" && param === "backend") { $("#backend").value = value; return ChainPresets.later(value) ? undefined : connect(value); }
   S.unsent.delete(`${block}/${param}`);          // a newer value of a setting still to be sent
   if (!S.streaming) {   // no stream takes it now: kept, the last value of each, and set on the next one
     S.unsent.set(`${block}/${param}`, [block, param, value]);

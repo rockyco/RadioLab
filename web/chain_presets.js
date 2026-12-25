@@ -14,7 +14,7 @@ const ChainPresets = (() => {
   const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === "object"
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
   const same = (a, b) => ["blocks", "edges"].every((k) => JSON.stringify(canon(a[k])) === JSON.stringify(canon(b[k])));
-  let list = null, asked = false, busy = false, picked = null, alone = false, running = null;   // running: the server's (alone only)
+  let list = null, asked = false, busy = false, picked = null, alone = false, running = null, picks = 0, wanted = null;   // wanted: a backend chosen while a preset loads; running: the server's (alone only)
   const say = () => $(alone ? "#ps-msg" : "#ge-msg");
 
   function option(value, text, title) {
@@ -26,10 +26,12 @@ const ChainPresets = (() => {
 
   async function load() {
     asked = true;
+    const before = picks;
     try {
       const r = await fetch(api("api/chain/presets"), { cache: "no-store" });
       const j = r.ok ? await r.json() : {};
-      list = j.presets || []; running = j.running || null;
+      list = j.presets || [];
+      if (before === picks) running = j.running || null;   // asked before the last pick: it names what ran then
     } catch (e) { list = []; }
     const custom = option(CUSTOM, "custom", alone ? "settings of your own: not one of the presets"
       : "a chain or settings of your own: not one of the presets");
@@ -78,18 +80,30 @@ const ChainPresets = (() => {
   }
 
   async function pick(name) {
-    const m = say();
-    busy = true; offline = false; picked = name; sync();
+    const m = say(), before = S.asked;   // the backend last chosen: the server may not know it yet
+    busy = true; offline = false; picked = name; picks += 1; sync();
     m.textContent = "running the preset ..."; m.classList.remove("err");
     const r = await ChainEdit.applyPreset(name);
     busy = false;
-    const good = r && r.state === "ready", about = (list.find((x) => x.name === name) || {}).description;   // a phone has no tooltip
+    const good = r && r.state === "ready";
+    if (good) running = r.preset || name;      // it runs from here on; the next stream's header may take seconds
+    const about = (list.find((x) => x.name === name) || {}).description;   // a phone has no tooltip
     m.textContent = good ? `preset: ${r.title}` + (r.note ? ` (${r.note})` : "") + (about ? `. ${about}` : "")
       : (r && r.message) || "the preset could not run";
     m.classList.toggle("err", !good);
     sync();
     offline = !!(r && r.offline);
+    const be = wanted || (r && r.keeps_backend && before !== r.backend ? before : null);      // (another preset names its backend itself)
+    wanted = null;
+    if (be) setKnob("rx", "backend", be);      // chosen meanwhile: it runs now, on the preset's values
     return r;
+  }
+
+  // A backend chosen while a preset loads waits for the preset: switched at once, the preset's own reopening undid it.
+  function later(backend) {
+    if (!busy) return false;
+    wanted = backend;
+    return true;
   }
 
   // The recorded settings nearest to one that was not recorded (the session header's ``nearest``): a button each, by
@@ -129,5 +143,5 @@ const ChainPresets = (() => {
   }
 
   init();
-  return { load, sync, streaming, standalone, nearest, pick, busy: () => busy, list: () => (list ? list.map((p) => ({ ...p })) : null) };
+  return { load, sync, streaming, standalone, nearest, pick, later, wanted: () => wanted, busy: () => busy, list: () => (list ? list.map((p) => ({ ...p })) : null) };
 })();

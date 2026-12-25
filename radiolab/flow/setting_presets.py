@@ -106,5 +106,5 @@ class SettingPresets:
                 return 400, {"state": "refused", "message": msg, "faults": [msg]}
         self.preset = name
         return 200, {"state": "ready", "restart": True, "preset": name, "title": preset.get("title", name),
-                     "backend": backend, "backends": self.backends(), "digest": self.run_digest(),
+                     "backend": backend, "keeps_backend": self.PRESET_KEEPS_BACKEND, "backends": self.backends(), "digest": self.run_digest(),
                      "settings": copy.deepcopy(preset.get("settings", {}))}

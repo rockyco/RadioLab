@@ -183,7 +183,7 @@ const Media = (() => {
       : lost ? `ended with ${lost} of ${n} fragments lost` : `all ${n} fragments in`;
     // (an earlier message of this same frame on screen, while the newest decodes, is still this frame)
     const kept = pic && pic !== v && !(pic.frame === v.frame && pic.run === v.run);
-    const on = kept ? `; the picture is frame ${pic.frame + 1} of run ${pic.run}, the last that arrived whole`
+    const on = kept ? `; the picture is frame ${pic.frame + 1} of run ${pic.run}, the last that ${whole(pic) ? "arrived whole" : `could be drawn, with ${arrived(pic) - lostOf(pic)} of its ${pic.fragments.length} fragments`}`
       : !pic && j === n && lost ? "; no frame has arrived whole yet" : "";
     // a reproduction's label first (check (a), reproduces {of: X}): "equals X (decoded)", or the difference flagged
     // (one still being rebuilt is no reproduction yet: nothing to compare)
