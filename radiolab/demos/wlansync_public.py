@@ -103,7 +103,6 @@ class PublicSync(Wlansync):
     """The sync demo as anyone may use it: no files, no error text, no build id; the RTL is the gallery's."""
 
     RELEASE_NOTES = "radiolab"                   # the page's version button, as the Wi-Fi demo's
-    PRESET_KEEPS_BACKEND = True                  # every preset is in the gallery
     expose_errors = label_ids = False
     vetted_note = None
 

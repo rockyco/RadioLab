@@ -344,7 +344,7 @@ pre.code .py-n { color: #f5b971; }
 .zoom-step { border: 1px solid var(--line); background: transparent; border-radius: 6px; font: inherit;
   font-size: .78rem; padding: 1px 6px; cursor: pointer; color: inherit; }
 .zoom-close { margin-left: 8px; border: 1px solid var(--line); background: transparent; border-radius: 6px;
-  font-size: 18px; line-height: 1; padding: 2px 9px; cursor: pointer; }
+  font-size: 18px; line-height: 1; padding: 2px 9px; min-width: 40px; min-height: 40px; cursor: pointer; }
 /* a step row that scrolls sideways fades at the edge where more steps lie (zoom.js sets more-start / more-end) */
 .zoom-steps.more-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
@@ -427,6 +427,7 @@ pre.code .py-n { color: #f5b971; }
 .ge-bar button { font-size: .78rem; padding: 2px 9px; }
 .ge-bar .ce-faults { flex-basis: 100%; }
 .ge-bar .ge-preset select { font-size: .78rem; margin-left: 2px; max-width: 16rem; }
+#run-wait { position: sticky; top: 12px; align-self: start; }   /* a visitor among the plots sees it too */
 .ge-msg.err, .ge-err { color: var(--missed); }
 .ge-err { margin: 4px 0 0; font-size: .76rem; }
 .ge-pop {

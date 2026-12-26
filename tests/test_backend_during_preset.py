@@ -24,7 +24,7 @@ const ctx = { console, S: { header: { backend: "math" }, streaming: true, refuse
   fetch: async () => ({ ok: true, json: async () => ({ presets: [{ name: "old", title: "Old" }, { name: "new", title: "New" }], running: "old" }) }),
   ChainEdit: { preset: () => null, pending: () => false, applyPreset: async (name) => { const good = await new Promise((r) => { answer = r; });
     const be = process.argv[5] ? "math" : ctx.S.server || "math"; if (good) { el("#backend").value = be; ctx.connect(be); }          // as chain_edit.js: the stream reopens on the backend the preset began with
-    return good ? { state: "ready", preset: name, title: name, backend: be, keeps_backend: !process.argv[5] } : { state: "refused", message: "no" }; } } };
+    return good ? { state: "ready", preset: name, title: name, backend: be, not_on: process.argv[5] ? { rtl: "it cannot." } : {} } : { state: "refused", message: "no" }; } } };
 ctx.window = ctx; vm.createContext(ctx);
 const app = fs.readFileSync(web + "/app.js", "utf8"), from = app.indexOf("function setKnob(");
 vm.runInContext(fs.readFileSync(web + "/chain_presets.js", "utf8") + "\n" + app.slice(from, app.indexOf("\n}\n", from) + 3) + "\n;globalThis.CP = ChainPresets;", ctx);
@@ -52,7 +52,7 @@ def test_a_backend_chosen_while_a_preset_loads_runs_after_it(answer, chosen, aft
 
 
 @pytest.mark.skipif(NODE is None, reason="no node here")
-@pytest.mark.parametrize("names,after", [("", ["math", "rtl"]), ("own", ["math"])])      # a preset that names its backend itself (a chain, or one that starts on the model)
+@pytest.mark.parametrize("names,after", [("", ["math", "rtl"]), ("own", ["math"])])      # "own": a preset the chosen backend cannot run (not_on)
 def test_a_backend_chosen_just_before_a_preset_is_kept(names, after):
     out = subprocess.run([NODE, "-e", RUN, str(ROOT / "web"), "good", "", "before", names], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr[-800:]

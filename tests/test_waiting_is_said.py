@@ -14,7 +14,7 @@ NODE = shutil.which("node")
 RUN = r"""
 const vm = require("vm"), fs = require("fs"), app = fs.readFileSync(process.argv[1] + "/app.js", "utf8");
 const cut = (head, end) => { const i = app.indexOf(head); if (i < 0) throw new Error("no " + head); return app.slice(i, app.indexOf(end, i) + end.length); };
-const status = [], made = { textContent: "", get isConnected() { return panels.kids.includes(made); } }, panels = { kids: ["the old run's panel"], replaceChildren(...k) { this.kids = k; } };
+const status = [], made = { textContent: "", get isConnected() { return panels.kids.includes(made); } }, panels = { style: {}, offsetHeight: 700, kids: ["the old run's panel"], replaceChildren(...k) { this.kids = k; } };
 class WebSocket { constructor() { ctx.last = this; this.readyState = 0; } close() {} send() {} }
 WebSocket.OPEN = 1;
 const none = () => {}, S = { unsent: new Map(), sel: "a", spec: { a: {} } };
@@ -48,7 +48,7 @@ PLACE = r"""
 const vm = require("vm"), fs = require("fs"), app = fs.readFileSync(process.argv[1] + "/app.js", "utf8");
 const from = app.indexOf("const PLACE_S"), code = app.slice(from, app.indexOf("\n}\n", app.indexOf("function keepPlace(")) + 3), due = [];
 let now = 0, waiting = true;
-const ctx = { window: { scrollY: 900, innerHeight: 800 }, $: (q) => (q === "#run-wait" ? (waiting ? {} : null) : { getBoundingClientRect: () => ({ top: 60 }) }),
+const ctx = { window: { scrollY: 900, innerHeight: 800 }, $: (q) => (q === "#run-wait" ? (waiting ? {} : null) : { getBoundingClientRect: () => ({ top: 60 }), children: [{ getBoundingClientRect: () => ({ height: 500, bottom: 600 }) }] }),
   setTimeout: (f, ms) => { due.push({ at: now + ms, f }); return due.length; }, clearTimeout: () => {} };
 vm.createContext(ctx); vm.runInContext(code + ";globalThis.kept = () => place != null;", ctx);
 const until = (t) => { for (;;) { due.sort((a, b) => a.at - b.at); if (!due.length || due[0].at > t) break; const d = due.shift(); now = d.at; d.f(); } now = t; return ctx.kept(); };

@@ -168,6 +168,11 @@ class Live(flow.Live):
             return None
         return self.not_offered()
 
+    def own_run(self, backend: str) -> str | None:
+        if backend == "rtl" and (self.offer or {}).get("gallery"):
+            return "The RTL results here are recordings at settings of their own, not a preset's."
+        return super().own_run(backend)
+
     def extra_backends(self) -> list[str]:
         return (["rtl"] if self.rtl is not None else []) + ([R.NAME] if self.ref is not None else [])
 
@@ -338,7 +343,7 @@ class Live(flow.Live):
                 snr = next(k for k in spec["channel"] if k["name"] == "snr_db")
                 snr.clear()
                 snr.update({"name": "snr_db", "label": "SNR", "type": "enum", "allowed": list(g["snr_db"]),
-                            "value": float(self.values["channel"]["snr_db"]), "unit": "dB", "disabled": {},
+                            "value": float(self.values["channel"]["snr_db"]), "unit": "dB", "disabled": {}, "nearest": True,
                             "note": "the recorded points; live RTL runs need an invitation"})
         return spec
 
@@ -465,12 +470,31 @@ class Live(flow.Live):
             s = rtl_summary(self.session, self.rtl[0])
             hdr["label"], hdr["backends"]["rtl"] = session_label(s), {"packets_per_s": s["packets_per_s"]}
 
+    _lent: dict = {}        # {(block, param): (the visitor's value, the recorded run's)} while the rtl runs at its own
+
     def rebuild_for(self, backend: str) -> bool:
+        """rtl may run at values of its own (a recorded point, random data); the visitor's come back when it is left,
+        but one they changed meanwhile stays as they set it."""
+        if backend != "rtl":
+            lent, self._lent = self._lent, {}
+            for (b, p), (mine, its) in lent.items():
+                if self.values[b][p] == its:
+                    self.values[b][p] = mine
+            return bool(lent)
+        was = copy.deepcopy(self.values)
+        moved = self._rtl_values()
+        self._lent = {(b, p): (v, self.values[b][p]) for b, kv in was.items() for p, v in kv.items() if self.values[b][p] != v}
+        return moved
+
+    def replaced(self) -> None:
+        self._lent = {}                    # a preset's values stand: nothing of the visitor's comes back over them
+        super().replaced()
+
+    def _rtl_values(self) -> bool:
         own = (self.values["source"]["data"], W.KIND[self.values["mac"]["framing"]]) != ("random", "FCS only")
-        media = backend == "rtl" and own
-        if media:                          # the rtl recipe sends random data with its FCS (MEDIA_MATH_ONLY)
+        if own:                            # the rtl recipe sends random data with its FCS (MEDIA_MATH_ONLY)
             self.values["source"]["data"], self.values["mac"]["framing"] = "random", W.RAW
-        return backend == "rtl" and (self._snap_gallery() or media)
+        return self._snap_gallery() or own
 
     def set_block_params(self) -> None:
         for name, v in self.stages().items():   # the stage knobs under math, the defaults beside the RTL

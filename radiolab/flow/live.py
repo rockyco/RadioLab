@@ -183,6 +183,7 @@ class Live:
                                "not carry; a recorded board run replays without it")
         self.board_live = LiveBoard(board, board_log) if board and board_live else None
         self._advanced, self._ahead = 0.0, None
+        self._over = set()      # the backends whose streams a chain or preset has since replaced (replaced)
         self._views_key, self._views_state, self.views_epoch = None, {}, 0
         self.graph = self.session = None
 
@@ -330,6 +331,7 @@ class Live:
                 msg = self.failed("chain", e)
                 return {"state": "refused", "message": msg, "faults": [msg]}
             self.settled = copy.deepcopy(self._settings())       # what the chain, or the preset it is of, runs at
+            self.replaced()
             names = [b["name"] for b in chain["blocks"]]
             return {"state": "ready", "restart": True, "backends": self.backends(), "digest": self.run_digest(),
                     "message": f"chain: {W.count(len(names))} blocks ({self.titles(names)}), ran in "
@@ -426,10 +428,10 @@ class Live:
             with self.lock:
                 self.values = saved
             return 400, res
-        self.preset = name
+        self.preset, not_on = name, self.not_on()
         want = PR.expected(preset, self.recipe, self.edition)
         return 200, {**res, "preset": name, "title": preset.get("title", name), "chain": copy.deepcopy(self.chain),
-                     "backend": self.values[self.BACKEND_BLOCK].get("backend", "math"),   # the run the digest is of
+                     "backend": self.values[self.BACKEND_BLOCK].get("backend", "math"), "not_on": not_on,   # the run the digest is of
                      "recipe": self.recipe, "edition": self.edition, "expected": want,
                      "vetted": want is not None and res["digest"] == want,
                      **({"note": self.vetted_note} if self.vetted_note and not (want is not None and res["digest"] == want)
@@ -556,6 +558,7 @@ class Live:
                "stream": self.stream_word(backend),   # the status word: each backend's basis
                "source": self.SOURCE, "chain_edit": self.CHAIN_EDIT and self.REGISTRY is not None,
                "release": self.RELEASE_NOTES,
+               **({"own_run": own} if (own := self.own_run(backend)) else {}),     # no preset is what this backend shows
                # a setting moved since the chain was applied: the run is no longer the preset's
                **({"settings_moved": True} if self.CHAIN_EDIT and self._settings() != self.settled else {})}
         tally = self.run_tally()
@@ -596,10 +599,34 @@ class Live:
         the stream's next runs stay on the running backend, which only another pick changes."""
         return None
 
+    def own_run(self, backend: str) -> str | None:
+        """Why ``backend`` shows a run of its own whatever preset is chosen, in a visitor's words; None: it runs the settings."""
+        if backend != "board":
+            return None
+        return ("The board sends a fixed signal of its own, not a preset's." if self.board_live is not None else
+                "The board replays a recorded run at settings of its own, not a preset's.")
+
+    def not_on(self) -> dict:
+        """{backend: why it cannot run the values and chain in force}: a preset leaves these for math, and the page says so."""
+        every = self.extra_backends() + (["board"] if self.board else [])
+        front = f"This preset changes the blocks in front of the {self._title(self.BACKEND_BLOCK)}, which this backend does not run."
+        why = {b: (self.own_run(b) if b in self.backends() else front) or self.switch_refused(b) for b in every}
+        return {b: w for b, w in why.items() if w}
+
     def set_block_params(self) -> None:
         """On a switch kept on the same recording: the backend block's params for the new backend."""
 
-    def factory(self, backend: str | None = None):
+    def replaced(self) -> None:
+        """A chain or preset now runs in place of what every open stream shows (with the lock held)."""
+        self._over = set(self.backends())
+
+    def goes_on(self, backend: str | None = None):
+        """The run again for a stream already open: it repeats the backend it once asked for, which is no new choice.
+        One that a chain or preset has replaced follows what runs now, never takes the server back to its own."""
+        return self.factory(backend, chosen=False)
+
+    def factory(self, backend: str | None = None, chosen: bool = True):
+        """The messages of a run on ``backend``: ``chosen`` by a visitor, or asked again by a stream (``goes_on``)."""
         bb = self.BACKEND_BLOCK
         if backend is None:
             with self.lock:     # set_chain holds no session while it builds: wait for the build
@@ -610,6 +637,10 @@ class Live:
                 return Unpaced(self._board_messages(self.board_live.follow()))
             return self._board_messages()   # recorded: ends with the ended status
         with self.lock:
+            if chosen:
+                self._over.discard(backend)
+            elif backend in self._over:
+                self._streaming = backend = self.session.backends[bb]
             if self._stale:
                 self._stale = False
                 self._build()
@@ -666,7 +697,7 @@ class Live:
                 else:
                     self.advance(values)
                 self._prune()
-        return self.factory(backend)
+        return self.goes_on(backend)
 
     def _run_ahead(self) -> None:
         """Under the math loop, compute the next run in a thread of its own while this one streams; ``next_run``
@@ -803,7 +834,7 @@ class Live:
                 h = {**h, "graph": mine["graph"], "knobs": mine["knobs"], "backend": "board", "board": board,
                      "stream": "replay" if self.recorded("board") else {"live": "live", "off": "off"}.get(board.get("mode"), "replay"),
                      "backends": {**mine["backends"], **h.get("backends", {})}, "views_epoch": self.views_epoch,
-                     **{k: mine[k] for k in ("refused_backends", "release", "settings_moved", "drawn_from") if k in mine}}
+                     **{k: mine[k] for k in ("refused_backends", "release", "settings_moved", "own_run", "drawn_from") if k in mine}}
                 h.pop("v", None)
                 data = protocol.encode("session", _plain({k: v for k, v in h.items() if k != "view"}, self.label_ids))
             yield data
@@ -848,6 +879,7 @@ class Live:
                 return {"state": "refused", "message": str(e)}
             t0, old = time.perf_counter(), copy.deepcopy(self.values)
             self.values[block][param] = value
+            snapped = K.moved(spec[block], param, cmd.get("value"), value)
             notes = self.settle(block)
             try:
                 ran = self._apply(block, param, value)
@@ -857,7 +889,7 @@ class Live:
             except Exception as e:  # leave the knobs as they were: the last good run stays on screen
                 self.values = old
                 return {"state": "refused", "message": self.failed(self.setting(spec, block, param, value), e)}
-            msg = f"{self.setting(spec, block, param, value)}: " + (self.did(ran) if ran else "views only")
+            msg = f"{self.setting(spec, block, param, value)}{f' ({snapped})' if snapped else ''}: " + (self.did(ran) if ran else "views only")
             cached = [b.name for b in self.graph.order() if b.name not in ran]
             msg += (f"; cached {self.titles(cached)}" if ran and cached else "") + f" ({time.perf_counter() - t0:.2f} s)"
             pin = self.LOOP_PINS and (block, param) == self.LOOP_PARAM   # the stream holds on the packet set

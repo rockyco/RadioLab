@@ -5,6 +5,7 @@
     {"name", "label", "type": enum | int | float | bool | upload, "value", "unit",
      enum: "allowed", "disabled" {value: reason}; int/float: "min", "max", "step";
      upload: "accept", "max_bytes", "max_frames";
+     "nearest" (an enum of recorded points: a number between them goes to the nearest one, and the answer says so);
      optional: "locked" (greyed, with the reason), "note", "default", "stage" (with "stage_label", the
      stage's name a visitor reads), "what", "enable" {off, on}, "views" (a view setting:
      the views it shapes; a block lists only the settings of the views it draws),
@@ -18,6 +19,8 @@
 are the reasons a profile's TX and channel knobs are greyed under a board backend.
 """
 from __future__ import annotations
+
+import math
 
 RECORDED = "recorded run: the board replays what it captured"
 LIVE_BOARD = "live board: the PS sends its own fixed TX pass over the air; this setting does not reach it"
@@ -45,6 +48,25 @@ def _same_number(a, value) -> bool:
         return False
 
 
+def nearest(k: dict, value):
+    """The offered choice nearest to a number that is not among them (a recorded sweep's knob, ``nearest``), or None."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    offered = [a for a in k["allowed"] if not k["disabled"].get(a)]
+    return min(offered, key=lambda a: abs(a - v)) if offered and math.isfinite(v) else None
+
+
+def moved(knobs: list[dict], param: str, asked, value) -> str | None:
+    """What the answer says where ``asked`` was moved to the recorded point ``value``; None where it stands."""
+    k = next(k for k in knobs if k["name"] == param)
+    if not k.get("nearest") or _same_number(value, asked):
+        return None
+    unit = f" {k['unit']}" if k.get("unit") else ""
+    return f"{asked}{unit} was not recorded; {value}{unit} is the nearest that was"
+
+
 def validate(knobs: list[dict], param: str, value):
     """``value`` coerced to the knob's type, or ValueError: unknown knob, locked, out of range, not allowed."""
     k = next((k for k in knobs if k["name"] == param), None)
@@ -57,6 +79,8 @@ def validate(knobs: list[dict], param: str, value):
     if k["type"] == "enum":
         value = k.get("aliases", {}).get(str(value), value)     # an earlier name of a choice, as saved before
         match = next((a for a in k["allowed"] if str(a) == str(value) or a == value or _same_number(a, value)), None)
+        if match is None and k.get("nearest"):
+            match = nearest(k, value)
         if match is None:
             raise ValueError(f"{k['label']} must be one of {k['allowed']}, got {value!r}")
         reason = k["disabled"].get(match)

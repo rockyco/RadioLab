@@ -34,8 +34,12 @@ const Knobs = (() => {
     const r = wrap.querySelector(".said") || el("small", "reason said");
     r.textContent = text; r.setAttribute("role", "status"); wrap.append(r);
   }
+  const typing = new WeakSet(), gone = new WeakSet();   // boxes with a number not yet given; boxes taken off the page while they had one
+  const specs = new WeakMap();                          // a setting's element -> { k, block, fill }: its spec, and how its control shows k.value
+
   // a typed number goes; an emptied box is no number (never a 0): it shows the value in force again, and says so
   function typed(box, k, send, before = () => {}) {
+    if (gone.has(box)) return;               // the first digits of a number are not a number given
     const v = box.value.trim() === "" ? NaN : Number(box.value);
     if (Number.isFinite(v)) { before(); send(v); return; }
     box.value = String(k.value);
@@ -43,8 +47,18 @@ const Knobs = (() => {
     say(box.closest(".knob"), `no number typed: it stays at ${show(k.value, k)}`);
   }
 
+  // The value a control already shows, given again: while a preset or a new run loads, what it shows is the last run's, and
+  // the browser reports no change. ``again`` sends it unless it is in force (app.js setKnob).
+  function confirmed(box, k, again) {
+    const end = () => { if (typing.delete(box)) typed(box, k, again); };
+    box.addEventListener("input", () => { typing.add(box); });
+    box.addEventListener("change", () => { typing.delete(box); });
+    box.addEventListener("blur", end);
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") setTimeout(end, 0); });      // its change, if any, comes first
+  }
+
   const SWIPE_PX = 6;                 // a finger's first movement: what it is for
-  function slider(k, send, steps) {   // steps: the allowed values when the knob is a choice of numbers
+  function slider(k, send, steps, again) {   // steps: the allowed values when the knob is a choice of numbers
     const box = el("div", "slide");
     const range = el("input", "", { type: "range" });
     const exact = el("input", "exact", { type: steps ? "text" : "number" });
@@ -58,7 +72,11 @@ const Knobs = (() => {
       Object.assign(exact, { min: k.min, max: k.max, step: k.step, value: k.value });
       exact.setAttribute("aria-label", `${k.label}, exact value`);
     }
-    const current = () => (steps ? steps[Number(range.value)] : Number(range.value));
+    // The slider rests on its nearest step; a value typed between two steps stays the value until the slider is moved.
+    let rest = {};
+    const hold = (v) => { rest = { at: range.value, v }; };
+    if (!steps && k.value !== "" && Number.isFinite(Number(k.value))) hold(Number(k.value));
+    const current = () => (steps ? steps[Number(range.value)] : range.value === rest.at ? rest.v : Number(range.value));
     const readout = () => {
       const v = current();
       exact.value = steps ? show(v, k) + (why[v] ? " (n/a)" : "") : String(v);
@@ -90,15 +108,18 @@ const Knobs = (() => {
         if (!ok.length) return;
         range.value = ok[0]; readout();
       }
-      send(steps ? String(current()) : current());
+      const v = current();
+      hold(v);
+      send(steps ? String(v) : v);
     });
-    if (!steps) exact.addEventListener("change", () => typed(exact, k, send, () => { range.value = exact.value; }));
+    if (!steps) { exact.addEventListener("change", () => typed(exact, k, send, () => { range.value = exact.value; hold(Number(exact.value)); })); confirmed(exact, k, again); }
     range.name = k.name;
     box.append(range, exact);
-    return [box, [range, exact]];
+    const fill = () => { for (const i of [range, exact]) Object.assign(i, { min: k.min, max: k.max, step: k.step, value: k.value }); hold(Number(k.value)); readout(); };
+    return [box, [range, exact], fill];
   }
 
-  function buttons(k, send) {
+  function buttons(k, send, again) {
     const row = el("div", "seg", { role: "radiogroup" });
     row.setAttribute("aria-label", k.label);
     const items = k.allowed.map((a) => {
@@ -111,7 +132,7 @@ const Knobs = (() => {
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on ? "true" : "false");
       if (on) b.classList.add("on");
       if (why) { b.disabled = true; b.title = `greyed: ${why}`; }
-      b.addEventListener("click", () => { if (!on) send(String(a)); });
+      b.addEventListener("click", () => (on ? again : send)(String(a)));
       return b;
     });
     row.append(...items);
@@ -124,8 +145,8 @@ const Knobs = (() => {
     const head = el("span", "khead");
     head.append(el("span", "kname", { textContent: k.label + (k.unit ? ` (${k.unit})` : "") }));
     wrap.append(head);
-    const send = (v) => onSet(k.name, v);
-    let body, parts, kind;
+    const send = (v) => onSet(k.name, v), again = (v) => onSet(k.name, v, true);
+    let body, parts, kind, fill;
     const span = k.type !== "enum" && k.type !== "bool" ? (k.max - k.min) / (k.step || 1) : 0;
     if (k.type === "bool") {
       const sw = el("button", "switch" + (k.value ? " on" : ""), { type: "button", name: k.name, value: String(!!k.value) });
@@ -168,9 +189,9 @@ const Knobs = (() => {
       if (Media.preview()) row.append(Media.preview());
       [body, parts, kind] = [row, [cap, sw], "camera"];
     } else if (k.type === "enum" && k.allowed.length <= 5) {
-      [body, parts] = buttons(k, send); kind = "buttons";
+      [body, parts] = buttons(k, send, again); kind = "buttons";
     } else if (k.type === "enum" && k.allowed.every(isNum) && !k.labels) {   // labelled numbers (a packet's title): a list
-      [body, parts] = slider(k, send, k.allowed); kind = "steps";
+      [body, parts] = slider(k, send, k.allowed, again); kind = "steps";
     } else if (k.type === "enum") {
       const input = el("select", "", { name: k.name });
       for (const a of k.allowed) {
@@ -179,17 +200,21 @@ const Knobs = (() => {
         if (why) { o.disabled = true; o.title = why; } else if ((k.tips || {})[a]) o.title = k.tips[a];
         input.append(o);
       }
-      input.value = String(k.value);
+      fill = () => { input.value = String(k.value); };
+      fill();
       input.addEventListener("change", () => send(input.value));
       [body, parts, kind] = [input, [input], "list"];
     } else if (span <= 20000) {
-      [body, parts] = slider(k, send); kind = "slider";
+      [body, parts, fill] = slider(k, send, null, again); kind = "slider";
     } else {
       const input = el("input", "", { type: "number", min: k.min, max: k.max, step: k.step, value: k.value, name: k.name });
       input.addEventListener("change", () => typed(input, k, send));
+      confirmed(input, k, again);
+      fill = () => Object.assign(input, { min: k.min, max: k.max, step: k.step, value: k.value });
       [body, parts, kind] = [input, [input], "number"];
     }
     wrap.dataset.kind = kind;
+    specs.set(wrap, { k, block, fill });
     if (kind !== "buttons") parts[0].setAttribute("aria-label", k.label);
     if (body) wrap.append(body);
     if (k.what) head.title = k.what;
@@ -221,16 +246,52 @@ const Knobs = (() => {
     return wrap;
   }
 
-  function render(root, block, knobs, viewKnobs, onSet, title) {
-    root.replaceChildren();
+  // The settings drawn anew, around the box under the hand: a run that arrives while a number is typed took the box away, sent the
+  // digits typed so far and lost the rest. That box stays in the page as it is, with the cursor (and a phone's keyboard); all the
+  // others are new. It shows the run's value as they do, unless a number is being typed into it or its value is still on its way
+  // (``pending``). Where the new run has another control there, or none to type into, the digits are not sent, and it says so.
+  function around(parent, kids, mine, twin) {
+    for (const c of [...parent.children]) if (c !== mine) c.remove();
+    const at = kids.indexOf(twin);
+    mine.before(...kids.slice(0, at)); mine.after(...kids.slice(at + 1));
+  }
+  function swap(root, groups, pending = () => false) {
+    const box = document.activeElement, mine = box && root.contains(box) && box.matches("input[type=number], select") && box.closest("[data-knob]");
+    const words = (g) => g.querySelector("legend").textContent, group = mine && mine.parentElement;
+    const next = mine && groups.find((g) => words(g) === words(group));
+    const twin = next && [...next.children].find((e) => e.dataset.knob === mine.dataset.knob);
+    const was = mine && specs.get(mine), is = twin && specs.get(twin);
+    const choices = (k) => JSON.stringify([k.allowed, k.disabled, k.labels]);
+    if (!twin || is.k.locked || twin.dataset.kind !== mine.dataset.kind || (box.matches("select") && choices(was.k) !== choices(is.k))) {
+      if (twin && typing.has(box)) { gone.add(box); say(twin, `the run changed while you typed ${box.value}: it is not set`); }
+      root.replaceChildren(...groups);
+      return;
+    }
+    for (const key of Object.keys(was.k)) delete was.k[key];
+    Object.assign(was.k, is.k);
+    mine.className = twin.className;
+    mine.querySelector(".khead").replaceWith(twin.querySelector(".khead"));
+    mine.querySelectorAll(".reason:not(.said)").forEach((e) => e.remove());
+    mine.append(...twin.querySelectorAll(".reason"));
+    if (!typing.has(box) && !was.k.loop && !pending(was.block, was.k.name)) {
+      const before = box.value;
+      was.fill();
+      if (box.value !== before && box.matches("input")) box.select();    // a new number is typed over, never behind: 90 on 70 gave 7090
+    }
+    around(group, [...next.children], mine, twin);
+    around(root, groups, group, next);
+  }
+
+  function render(root, block, knobs, viewKnobs, onSet, title, pending) {
+    const groups = [];
     const label = (title || block).split(" (")[0];   // the block's short title: "TX-PHY", "MAC RX", "Channel"
     const group = (id, list, target, shown = id) => {
       if (!list || !list.length) return;
       const f = el("fieldset", "knobgroup");
       f.dataset.group = id;                           // the stable id (block name); the legend is the title shown
       f.append(el("legend", "", { textContent: shown }),
-               ...list.map((k) => control(k, target, (param, value) => onSet(target, param, value))));
-      root.append(f);
+               ...list.map((k) => control(k, target, (param, value, again) => onSet(target, param, value, again))));
+      groups.push(f);
     };
     const plain = (knobs || []).filter((k) => !k.stage);
     group(`${block} knobs`, plain, block, `${label} knobs`);
@@ -239,20 +300,20 @@ const Knobs = (() => {
       group(`${block} stage: ${st}`, list, block, `${label}: ${stageLabel(list)}`);   // the stage's name, never its id
     }
     group("view settings", viewKnobs, "views");
+    swap(root, groups, pending);
   }
 
   // a stage's name as a visitor reads it: the knob spec's stage_label (the stage graph's label), else its words
   const stageLabel = (list) => list[0].stage_label || String(list[0].stage).replace(/[_/]/g, " ");
 
   // one RX stage's knobs, inside the RX beside its views; nothing when the stage has none
-  function renderStage(root, block, stage, knobs, onSet) {
-    root.replaceChildren();
+  function renderStage(root, block, stage, knobs, onSet, pending) {
     const list = (knobs || []).filter((k) => k.stage === stage);
-    if (!list.length) return;
+    if (!list.length) return root.replaceChildren();
     const f = el("fieldset", "knobgroup");
     f.append(el("legend", "", { textContent: `${stageLabel(list)} knobs` }),
-             ...list.map((k) => control(k, block, (param, value) => onSet(block, param, value))));
-    root.append(f);
+             ...list.map((k) => control(k, block, (param, value, again) => onSet(block, param, value, again))));
+    swap(root, [f], pending);
   }
 
   return { render, renderStage, say };

@@ -347,7 +347,7 @@ def test_a_refused_backend_is_never_taken_up_later_without_a_click(tmp_path, mon
     monkeypatch.setattr(live, "switch_refused", lambda backend: why["now"])
     monkeypatch.setattr(live, "extra_backends", lambda: ["rtl"])
     real, asked = live.factory, []
-    monkeypatch.setattr(live, "factory", lambda backend=None: (asked.append(backend), real(backend))[1])
+    monkeypatch.setattr(live, "factory", lambda backend=None, **how: (asked.append(backend), real(backend, **how))[1])
     srv = server.make_server(live.factory, port=0, control=live.control, loop=True, next_run=live.next_run)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:

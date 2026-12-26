@@ -70,10 +70,25 @@ def test_rtl_on_the_gallery_snaps_to_a_point_and_only_offers_its_points(tmp_path
     assert app.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": "10"})["state"] == "ready"
     rows = [h["row"] for v, h, _ in app.factory("rtl") if v == "packets"]
     assert sum(r["status"] == "equal" for r in rows) == 4                  # 2 of 8 + 2 of 4 recorded equal
-    assert app.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": 11})["state"] == "refused"
+    assert app.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": 11})["state"] == "ready"
+    assert app.live.values["channel"]["snr_db"] == 10                      # never at a point that was not recorded
     assert app.api("POST", "/api/rx/trace", {"packet": ["0"]})[0] == 403
     app.close()
     assert not app.dir.exists()
+
+
+def test_a_number_between_the_recorded_points_goes_to_the_nearest_and_says_so(tmp_path, gallery):
+    """An SNR typed under math and still on its way when rtl was chosen: refused with the list of points, another one shown."""
+    live = P.PublicApp(tmp_path, gallery, None).live
+    list(live.factory("rtl"))
+    points = next(k for k in live.knobs("rtl")["channel"] if k["name"] == "snr_db")["allowed"]
+    asked = max(points) + 0.4
+    r = live.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": asked})
+    assert r["state"] == "ready" and live.values["channel"]["snr_db"] == max(points)
+    assert f"{asked} dB was not recorded; {max(points)} dB is the nearest" in r["message"], r
+    r = live.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": str(points[0])})
+    assert r["state"] == "ready" and "not recorded" not in r["message"]
+    assert live.control({"cmd": "set", "block": "channel", "param": "snr_db", "value": "loud"})["state"] == "refused"
 
 
 def test_the_board_replay_streams_the_recorded_messages(tmp_path, gallery):

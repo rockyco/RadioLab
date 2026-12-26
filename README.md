@@ -34,7 +34,7 @@ Follow the signal through a chain, inspect the spectrum and waterfall, try diffe
 
 [**Add a block, a view or a demo**](docs/EXTENDING.md) — step by step, with short examples to run.
 
-**Current release: 0.3.5** — Menus that keep what was chosen, and a page that says it is loading. [Release history](docs/INSTALL.md#releases).
+**Current release: 0.3.6** — A tapped block shows its picture, and the page says when a preset changes the backend. [Release history](docs/INSTALL.md#releases).
 
 ## Open source and evaluation
 

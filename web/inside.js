@@ -111,9 +111,7 @@ const Inside = (() => {
   function tuning() {
     if ($("#inside").hidden) return;
     const ks = (S.knobs[block] || []).filter((k) => k.stage);
-    const a = document.activeElement;
-    if (!(a && $("#in-knobs").contains(a) && a.matches("input[type=number]")) && !S.dragging)
-      Knobs.renderStage($("#in-knobs"), block, stage, ks, setKnob);
+    if (!S.dragging) Knobs.renderStage($("#in-knobs"), block, stage, ks, setKnob, onItsWay);
     const map = {};
     for (const k of ks) map[k.stage] = map[k.stage] === "moved" || String(k.value) !== String(k.default) ? "moved" : "has";
     Sub.setTuned(map);

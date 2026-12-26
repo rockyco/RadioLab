@@ -19,7 +19,7 @@ const vm = require("vm"), fs = require("fs"), web = process.argv[1], read = (f) 
 const cut = (src, head, end) => { const i = src.indexOf(head); if (i < 0) throw new Error("no " + head); return src.slice(i, src.indexOf(end, i) + end.length); };
 const app = read("app.js"), draw = read("draw.js");
 const code = [read("chain_presets.js"), cut(app, "function connect(", "\n}\n"), cut(app, "function setKnob(", "\n}\n"), cut(app, "function send(", "}\n"),
-  cut(read("chain_edit.js"), "  async function applyPreset(", "\n  }\n"),
+  cut(read("chain_edit.js"), "  async function change(", "\n  }\n"), cut(read("chain_edit.js"), "  async function applyPreset(", "\n  }\n"),
   "function menu(h, names) { const sel = $('#backend'), backends = names;\n" + (app.includes("const shown = ChainPresets.wanted()") ? cut(app, "  const shown = ChainPresets.wanted()", "\n") : "") + cut(app, "  sel.value = names.includes(", "\n") + "}",
   cut(draw, '$("#speed").addEventListener("change"', "\n"), cut(draw, '$("#backend").addEventListener("change"', "\n"), "globalThis.CP = ChainPresets;"].join("\n");
 
@@ -34,7 +34,7 @@ function clock() {      // the next timer runs once everything the last one set 
 }
 
 async function play(steps, slow, address, { later, wait }) {
-  const els = {}, el = (id) => els[id] ||= { id, value: "", textContent: "", title: "", options: [], on: {}, classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+  const els = {}, el = (id) => els[id] ||= { id, style: {}, offsetHeight: 0, value: "", textContent: "", title: "", options: [], on: {}, classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
     replaceChildren() {}, append() {}, addEventListener(t, f) { this.on[t] = f; }, setAttribute() {}, remove() {} };
   const server = { backend: "math", preset: "old", stream: null }, STREAM = slow === "stream" ? 30 : 8, PRESET = slow === "stream" ? 8 : 30;
   class WebSocket {
@@ -50,9 +50,9 @@ async function play(steps, slow, address, { later, wait }) {
   WebSocket.OPEN = 1;
   const none = () => {}, S = { header: { backend: "math" }, streaming: true, refusedBackends: {}, unsent: new Map(), sent: new Map(), spec: {}, knobs: {} };
   const ctx = { console, S, $: el, WebSocket, URLSearchParams, URL, VISITOR: "v", api: (p) => p, location: { protocol: "http:", host: "h", pathname: "/", search: address }, sock: null, queued: 0, lastApply: null, preset: null,
-    reset: none, waits: none, adrift: none, heard: none, unsay: none, note: none, setStatus: none, giveUp: none, asking: (f) => f(), decode: (d) => [d, null],
+    reset: none, waits: none, adrift: none, heard: none, unsay: none, note: none, setStatus: none, giveUp: () => { S.changing = null; }, resend: none, asking: (f) => f(), decode: (d) => [d, null],
     Presence: { say: none, opened: none, closed: () => true }, document: { createElement: () => el("made"), querySelector: el },
-    call: async () => { await wait(PRESET); server.preset = "new"; return [200, { state: "ready", preset: "new", title: "New", backend: server.backend, keeps_backend: true, backends: ["math", "rtl"] }]; },
+    call: async () => { await wait(PRESET); server.preset = "new"; return [200, { state: "ready", preset: "new", title: "New", backend: server.backend, not_on: {}, backends: ["math", "rtl"] }]; },
     fetch: async () => { await wait(2); return { ok: true, json: async () => ({ presets: [{ name: "old", title: "Old" }, { name: "new", title: "New" }], running: server.preset }) }; },
     handle: (h) => { if (h.view !== "session") return; S.header = { backend: h.backend }; ctx.menu(h, ["math", "rtl"]); ctx.CP.sync(); } };
   el("#backend").value = "math"; el("#backend").options = [{ value: "math" }, { value: "rtl" }]; el("#speed").value = address ? "4" : "1";

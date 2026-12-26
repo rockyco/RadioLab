@@ -350,9 +350,26 @@ const ChainEdit = (() => {
     return r;
   }
 
+  // A chain or a preset runs once the settings picked before it are answered: asked while the server still ran one, it was refused, or that
+  // setting landed on top of it. One the server puts off (a change still running, its limit of changes in a while) is asked again.
+  async function change(path, body) {
+    const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+    S.changing = new Set([...S.unsent.values(), ...S.sent.values(), S.resending]);
+    while (S.streaming && S.sent.size) await rest(50);
+    const got = await asking(async () => {
+      for (;;) {
+        const now = await call(path, body);
+        if (now[0] !== 429 || !now[1].later) return now;
+        await rest(1000);
+      }
+    });
+    if (got[0] !== 200 || got[1].state !== "ready") { S.changing = null; resend(); }      // else the new run's giveUp ends it
+    return got;
+  }
+
   async function apply() {
     faultList([]); msg("applying: the server runs the chain ...");
-    const [st, r] = await asking(() => call("api/chain", chain));
+    const [st, r] = await change("api/chain", chain);
     lastApply = r;
     if (st === 200 && r.state === "ready") return ran(r, chain, null);
     faultList(r.faults);
@@ -372,7 +389,7 @@ const ChainEdit = (() => {
   }
 
   async function applyPreset(name) {   // a vetted preset by name (the server's own file): it runs as Apply runs a chain
-    const [st, r] = await asking(() => call("api/chain/preset", { name }));
+    const [st, r] = await change("api/chain/preset", { name });
     lastApply = r;
     if (st === 200 && r.state === "ready" && r.chain) {   // a preset runs on the backend its vetted digest is of
       if (r.backend && [...$("#backend").options].some((o) => o.value === r.backend)) $("#backend").value = r.backend;

@@ -149,6 +149,12 @@ class _Over(Exception):
         self.status, self.code = status, code
 
 
+def goes_on(factory: Factory) -> Factory:
+    """What an open stream asks for its run again: the ``goes_on`` of the object whose ``factory`` this is, if it has one
+    (flow.Live: a stream that a preset has replaced chooses no backend any more), else ``factory`` itself."""
+    return getattr(getattr(factory, "__self__", None), "goes_on", factory)
+
+
 class _Asked:
     """The backend a stream asks its runs of: the one its page picked, until that is refused (a status with ``switch``):
     then none, which is the one that runs. A refusal is an answer, never a wish kept for later."""
@@ -522,7 +528,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             self.close_connection = True
             ask = _Asked(query.get("backend", [None])[0])
             stream(conn, factory(ask.backend), _clamp_rate(query.get("rate", [rate])[0], rate, top), control,
-                   lambda: factory(ask.backend), loop, (lambda: next_run(ask.backend)) if next_run else None, top=top,
+                   lambda: goes_on(factory)(ask.backend), loop, (lambda: next_run(ask.backend)) if next_run else None, top=top,
                    heard=ask.heard, keep=stores.get(None, create=True))
 
         def _ws_visitor(self, query: dict):
@@ -560,7 +566,7 @@ def _handler(factory: Factory, rate: float, web: Path, control: Control | None =
             timer.start()
             try:
                 stream(conn, app.factory(ask.backend), _clamp_rate(query.get("rate", [rate])[0], rate, top),
-                       lambda cmd: visitors.control(vid, app, cmd, conn.closed), lambda: app.factory(ask.backend), loop,
+                       lambda cmd: visitors.control(vid, app, cmd, conn.closed), lambda: goes_on(app.factory)(ask.backend), loop,
                        lambda: app.next_run(ask.backend), top=top, public=True, heard=ask.heard,
                        idle_s=getattr(visitors, "stream_idle_s", None), keep=stores.get(vid, create=True))
             finally:

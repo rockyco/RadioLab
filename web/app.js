@@ -27,7 +27,7 @@ const PANELS = {
   media: ["Image / video", "The JPEG frame as sent (Source), as the MAC cuts it into fragments, one MPDU each (MAC TX: a cell per fragment, labelled sequence/fragment number), or as reassembled from the packets that arrived (Compare, MAC RX): grey where a fragment was lost and filled with 0x80, as the webcam link does."],
 };
 const S = { blocks: {}, rows: new Map(), diffs: new Map(), sel: null, pick: null, knobs: {}, viewKnobs: [], spec: {},
-  unanswered: 0, restarting: false, renewed: new Set(), before: null, old: new Set(), asking: false, streaming: false, closed: false, sent: new Map(), unsent: new Map(), resending: null };
+  unanswered: 0, restarting: false, renewed: new Set(), before: null, old: new Set(), asking: false, streaming: false, closed: false, sent: new Map(), unsent: new Map(), resending: null, changing: null, gaveUp: null, lost: [], words: {} };
 let sock = null, dirty = new Set(), lastEdges = 0;
 // A random id per tab: a public server keeps each visitor's own session under it (a private one ignores it).
 const VISITOR = (() => {
@@ -53,15 +53,24 @@ function reset(keepSel) {
 }
 
 // A visitor reading below the graph keeps their place when a new stream's graph is taller or shorter: until PLACE_S after the run came the page
-// moves by as much as the block's heading did. Never a page at its top; a scroll, a pick, a key or a press ends it.
+// moves by as much as the block's heading did. Never a page at its top; a scroll, a pick, a key or a press ends it. Where the new run's
+// panels, once still for a second, end above the upper quarter of the screen, the reader is left with nothing: the block's heading comes up.
 const PLACE_S = 5;
+const panelsEnd = () => Math.max(...[...$("#panels").children].map((p) => p.getBoundingClientRect()).filter((r) => r.height).map((r) => Math.round(r.bottom)));   // none: -Infinity
 let place = null, placed = 0;      // the heading's height on the page while it is followed
 const headingAt = () => $(".insp-head").getBoundingClientRect().top + window.scrollY;
 function keepPlace() {
   place = window.scrollY > 0 && headingAt() - window.scrollY < window.innerHeight / 2 ? headingAt() : null;
   clearTimeout(placed);
   let left = 2 * PLACE_S;            // half seconds, counted from when the run is there: a slow one moves the graph late
-  const follow = () => { left = $("#run-wait") ? 2 * PLACE_S : left - 1; if (left > 0) placed = setTimeout(follow, 500); else place = null; };
+  let end = null, held = 0;
+  const follow = () => {
+    const waits = $("#run-wait"), now = waits || place == null ? null : panelsEnd();
+    held = now != null && now === end ? held + 1 : 0; end = now;
+    if (held >= 2 && now < window.innerHeight / 4) { goTo(wayBack($(".insp-head"))); return; }
+    left = waits ? 2 * PLACE_S : left - 1;
+    if (left > 0) placed = setTimeout(follow, 500); else place = null;
+  };
   placed = setTimeout(follow, 500);
 }
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { place = null; }, { capture: true, passive: true });
@@ -86,7 +95,8 @@ function decode(buf) {
 // ``kept``: a stream reopened by the page (a lost link, a return) leaves what it shows until the new one speaks.
 function connect(backend, kept = false) {
   if (sock) { sock.onclose = null; sock.onmessage = null; sock.close(); }
-  const fresh = () => { kept = false; S.back = S.sel || S.back; reset(false); S.epoch = NaN;
+  const fresh = () => { kept = false; S.back = S.sel || S.back; const tall = $("#panels").offsetHeight; reset(false); S.epoch = NaN;
+    $("#panels").style.minHeight = tall + "px";    // the line goes down it with the reader (style.css), until a block's panels come (select)
     const m = document.createElement("p");      // until the run speaks (setStatus words it): an empty page reads as a dead one
     m.id = "run-wait"; m.className = "ge-msg"; $("#panels").replaceChildren(m); };   // (a try that found no stream chose none) the block a visitor reads stays open over a preset or backend change, where the new run has it
   $("#replay-end").hidden = true; S.refused = null;
@@ -160,7 +170,7 @@ function adrift() {
 // The heading says so while one waits, over every try too.
 function waits() {
   const last = [...S.unsent.values()].pop();
-  note(last ? `${Words.block(last[0])}: ${Words.knob(last[0], last[1])} is sent as soon as the page is connected` : "");
+  note(last ? `${words(last[0], last[1])} is ${S.changing ? "set as soon as the new run is there" : "sent as soon as the page is connected"}` : "");
 }
 // A reload keeps them too, for a while: the page that comes back sets them (its tab alone, and once).
 const KEPT_S = 600, KEPT = "radiolab-unsent:" + location.pathname;
@@ -175,32 +185,47 @@ function keptOver() {
   if (Date.now() - at < KEPT_S * 1000) for (const [k, v] of sets) S.unsent.set(k, v);
 }
 keptOver();
-// A chain or preset just run stands, not a setting made before it: one still waiting is given up, and named.
+// Whichever was picked last stands. A chain or preset (chain_edit.js ``change``: S.changing holds the settings picked before it) gives up
+// one of those that never ran, and names it; a setting picked while it loads is set on its run.
 function giveUp() {
-  adrift();                  // one sent and not answered yet is given up as well
-  const left = [...S.unsent.values()].map(([b, p]) => `${Words.block(b)}: ${Words.knob(b, p)}`);
-  S.sent.clear(); S.unsent.clear(); S.resending = null;
-  S.gaveUp = left.length ? `not set, the settings just picked stand: ${left.join(", ")}` : null;
+  adrift();
+  const old = [...S.unsent].filter(([, v]) => !S.changing || S.changing.has(v));
+  for (const [k] of old) S.unsent.delete(k);
+  S.changing = null;
+  S.gaveUp = old.length ? `not set, a preset or chain was picked after it: ${old.map(([, [b, p]]) => words(b, p)).join(", ")}` : null;
+  S.lost = [];
 }
 // One at a time, each when the last is answered; one the server puts off (its limit of changes in a while) goes again later.
+// One that the run on the page has no box for (a preset or chain of other blocks) cannot be set: it is named, never dropped unsaid.
 const LATER_S = 3;
+const words = (b, p) => S.words[`${b}/${p}`] || `${Words.block(b)}: ${Words.knob(b, p)}`;      // as its box named it, also once that is gone
+const boxed = (b, p) => ((b === "views" ? S.viewKnobs : S.knobs[b]) || []).some((k) => k.name === p);
 function resend() {
-  if (!S.streaming || S.resending) return;
-  for (const [key, [b, p, v]] of S.unsent) {
+  if (!S.streaming || S.resending || S.changing) return;
+  for (const [key, [b, p]] of [...S.unsent]) if (!boxed(b, p)) {
     S.unsent.delete(key);
-    if (!(b === "views" ? S.viewKnobs : S.knobs[b] || []).some((k) => k.name === p)) continue;
-    setKnob(b, p, v);
-    S.resending = [b, p, v];
-    return;
+    if (!S.lost.includes(words(b, p))) S.lost.push(words(b, p));
+    if (!S.unsent.size) note("");                 // "is set as soon as ..." is over
   }
+  const [next] = S.unsent, told = [S.gaveUp, S.lost];
+  if (next) {
+    S.unsent.delete(next[0]);
+    setKnob(...next[1]);                          // (it takes older messages off, as a visitor's own change does)
+    S.resending = next[1];
+    [S.gaveUp, S.lost] = told;
+  }
+  const text = [S.gaveUp, S.lost.length && `not set, the chain now running has no such setting: ${S.lost.join(", ")}`].filter(Boolean).join("; ");
+  if (text && $("#presence").textContent !== text) Presence.say(text);      // it stands until the visitor's next change
 }
-function resent(h) {      // the answer to it: true where it is put off
-  const [b, p] = S.resending || [];
-  if (!S.resending || (h.param != null && (h.block !== b || h.param !== p))) return false;
-  if (h.later && !S.unsent.has(`${b}/${p}`)) S.unsent.set(`${b}/${p}`, S.resending);
-  S.resending = null;
-  setTimeout(resend, h.later ? LATER_S * 1000 : 0);
-  return !!h.later;
+// The answers come in the order sent: a value put off goes again only where no newer one of its setting was sent after it.
+function resent(h) {      // the answer to one setting: true where it is put off
+  const again = S.resending && `${S.resending[0]}/${S.resending[1]}`, mine = !!again && (h.param == null || again === `${h.block}/${h.param}`);
+  const key = mine ? again : `${h.block}/${h.param}`, last = S.sent.get(key), newer = !!last && --last.asks > 0;
+  const off = !!h.later && (mine || !!last);
+  if (off && !newer && !S.unsent.has(key)) S.unsent.set(key, last || S.resending);
+  if (mine) S.resending = null;
+  if (mine || off) setTimeout(resend, h.later ? LATER_S * 1000 : 0);
+  return off;
 }
 
 function send(cmd) { if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(cmd)); }
@@ -224,10 +249,10 @@ function onSession(h) {
   S.run = same ? (S.run || 1) + 1 : 1; S.epoch = h.views_epoch;
   // which run's header the page shows: a backend switch is done when a newer header names that backend
   const worded = (S.header || {}).panels;
-  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, stream_of: h.stream_of, tally: h.tally, unit: h.unit, moved: h.settings_moved, drawn_from: h.drawn_from, panels: h.panels, note_knobs: h.note_knobs,
+  S.header = { backend: h.backend, seq: (S.header ? S.header.seq : 0) + 1, stream: h.stream, stream_of: h.stream_of, tally: h.tally, unit: h.unit, moved: h.settings_moved, own_run: h.own_run, drawn_from: h.drawn_from, panels: h.panels, note_knobs: h.note_knobs,
     packet_s: h.packet_s || (S.header && S.header.packet_s),   // the packet interval at Speed 1x
     inside_refresh_s: h.inside_refresh_s };                    // the profile's stage re-fetch interval, if declared
-  if (typeof ChainPresets !== "undefined") { ChainPresets.sync(); ChainPresets.nearest(h.nearest); }     // the menu names a preset only while its settings run
+  if (typeof ChainPresets !== "undefined") { ChainPresets.ran(h); ChainPresets.sync(); ChainPresets.nearest(h.nearest); }     // the menu names a preset only while its settings run
   S.lastPacket = null;
   if (h.top_rate) topSpeed(h.top_rate);
   if (h.speed && !S.sped) {      // the profile's own playing speed, until the visitor (or the address) names one
@@ -271,6 +296,7 @@ function onSession(h) {
   S.spec = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b]));
   S.knobs = Object.fromEntries((graph.blocks || []).map((b) => [b.name, b.knobs || []]));
   S.viewKnobs = (h.knobs && h.knobs.views) || [];
+  for (const [b, ks] of Object.entries({ ...S.knobs, views: S.viewKnobs })) for (const k of ks) S.words[`${b}/${k.name}`] = `${Words.block(b)}: ${Words.knob(b, k.name)}`;
   waiting();
   const epoch = h.views_epoch, fresh = S.viewsEpoch != null && epoch != null && epoch !== S.viewsEpoch;
   S.viewsEpoch = epoch;
@@ -301,7 +327,7 @@ function onSession(h) {
   const told = $("#panels .rx-note"), now = (S.spec[S.sel] || {}).note;
   if (told && now && told.dataset.note !== now) { told.replaceWith(notePanel(now)); fold(); }
   const k = JSON.stringify([S.knobs[S.sel], S.viewKnobs]);
-  if (S.sel && k !== S.knobKey && !editing()) renderKnobs();
+  if (S.sel && k !== S.knobKey && !S.dragging) renderKnobs();
   // the open block's stage knobs (any block with a stage graph, not only the RX) and the nodes' tags: re-rendered when
   // a session message changes them, since the quiet view refreshes keep the panels and leave the knobs alone
   const rk = JSON.stringify([Inside.block(), S.knobs[Inside.block()]]);
@@ -454,7 +480,10 @@ function onStatus(h) {
   if (h.state === "board") { setStatus(h.message.startsWith("Board: off") ? "board off: no session running" : h.message); return; }
   if (h.state === "ready" && h.hold) held();
   if (h.state === "refused") setStatus("refused"); else showStream();
-  if (h.switch) S.asked = S.header ? S.header.backend : null;   // a refused backend is not asked for again on a reopen
+  if (h.switch) {                                         // a refused backend is not asked for again on a reopen
+    S.asked = S.header ? S.header.backend : null;
+    if (S.header) { ChainPresets.ran(S.header); ChainPresets.sync(); }      // the refusal says why itself
+  }
   S.unanswered = Math.max(0, S.unanswered - 1);           // ready or refused: the answer to one change
   if (!S.unanswered) S.sent.clear();
   if (h.state !== "refused") S.restarting = true;         // the run at the new settings follows, from its header
@@ -469,7 +498,7 @@ function onStatus(h) {
 
 function unsay() {
   if (S.refused) note("");
-  S.refused = null; Presence.say("");
+  S.refused = S.gaveUp = null; S.lost = []; Presence.say("");
   document.querySelectorAll("#knobs .said").forEach((e) => e.remove());
 }
 // Enter on the value already in force changes nothing and sends nothing, but a refusal of the value before it is over
@@ -479,7 +508,20 @@ document.addEventListener("keydown", (e) => {
   if (said) setTimeout(() => { if (said.isConnected) unsay(); }, 0);      // a change answered by itself has taken it off
 });
 
-function setKnob(block, param, value) {
+// ``again``: the value the control already showed. In force it changes nothing; while a preset or another run loads it does.
+function inForce(block, param, value) {
+  const k = ((block === "views" ? S.viewKnobs : S.knobs[block]) || []).find((x) => x.name === param);
+  return !!k && S.streaming && !S.changing && !onItsWay(block, param) && String(k.value) === String(value);
+}
+
+const onItsWay = (block, param) => [S.sent, S.unsent].some((m) => m.has(`${block}/${param}`));      // set here, not yet in the run's header
+
+function setKnob(block, param, value, again = false) {
+  if (again && inForce(block, param, value)) return;
+  if (!(block === "rx" && param === "backend") && S.streaming && !S.changing && !boxed(block, param) && value !== "" && value != null) {      // typed into a box of the last chain as the new one came
+    S.unsent.set(`${block}/${param}`, [block, param, value]);
+    return resend();
+  }
   unsay();                                       // an older refusal is no answer to this, nor to an emptied box: it goes
   if (value === "" || value == null) return;   // a select re-rendered under the pointer sends no choice: nothing to set
   if (block === "rx" && param === "backend" && !value) {   // no such backend in the list: nothing to switch to
@@ -493,7 +535,8 @@ function setKnob(block, param, value) {
   }
   if (block === "rx" && param === "backend") { $("#backend").value = value; return ChainPresets.later(value) ? undefined : connect(value); }
   S.unsent.delete(`${block}/${param}`);          // a newer value of a setting still to be sent
-  if (!S.streaming) {   // no stream takes it now: kept, the last value of each, and set on the next one
+  if (S.changing && Media.isLive() && (S.knobs[block] || []).some((x) => x.name === param && x.type === "camera")) return;   // its next frame follows the new run's
+  if (!S.streaming || S.changing) {   // no stream takes it now: kept, the last value of each, and set on the next one
     S.unsent.set(`${block}/${param}`, [block, param, value]);
     return waits();
   }
@@ -501,7 +544,10 @@ function setKnob(block, param, value) {
   Graph.busy([...S.renewed, ...after]);
   const k = (S.knobs[block] || []).find((x) => x.name === param);
   S.unanswered++;
-  if (!(k && k.type === "camera")) S.sent.set(`${block}/${param}`, [block, param, value]);
+  if (!(k && k.type === "camera")) {      // ``asks``: how many of this setting are not answered yet
+    const was = S.sent.get(`${block}/${param}`);
+    S.sent.set(`${block}/${param}`, Object.assign([block, param, value], { asks: (was ? Math.max(0, was.asks) : 0) + 1 }));
+  }
   // a live camera's next frame follows its last, and the value it already has is no change
   const same = k && !["camera", "upload"].includes(k.type) && JSON.stringify(k.value) === JSON.stringify(value);
   if (!same && !(k && k.type === "camera" && Media.isLive())) renew(after, true);
@@ -509,8 +555,9 @@ function setKnob(block, param, value) {
   send({ cmd: "set", block, param, value });
 }
 
-// A knob being dragged or typed into is never redrawn under the hand; a pressed button or switch is (it shows
-// the value the server took), and the keyboard focus comes back to the same knob's control.
+// A knob being dragged is never redrawn under the hand; one being typed into stays and the others are drawn around it
+// (knobs.js swap); a pressed button or switch is redrawn (it shows the value the server took), and the keyboard focus
+// comes back to the same knob's control. The packet that plays (followLoop) redraws nothing while a box is in use.
 function editing() {
   const a = document.activeElement;
   return S.dragging || !!(a && $("#knobs").contains(a) && a.matches("input[type=number], input[type=text], select"));
@@ -529,10 +576,10 @@ function renderKnobs() {
   // (but in a profile whose every block has a note: ``note_knobs``)
   const viewKnobs = (S.spec[S.sel] || {}).note && !(S.header || {}).note_knobs ? []
     : S.viewKnobs.filter((k) => !k.blocks || k.blocks.includes(S.sel)).filter((k) => !k.views || k.views.some((v) => drawn.has(v)));
-  Knobs.render($("#knobs"), S.sel, S.knobs[S.sel], viewKnobs, setKnob, (S.spec[S.sel] || {}).title);
+  Knobs.render($("#knobs"), S.sel, S.knobs[S.sel], viewKnobs, setKnob, (S.spec[S.sel] || {}).title, onItsWay);
   // the refusal also beside the setting it is about: the heading's line may lie above the screen
   if (S.refused && [S.sel, "views"].includes(S.refused.block)) Knobs.say($(`#knobs [data-knob="${S.refused.param}"]`), S.refused.text);
-  if (where) {
+  if (where && document.activeElement !== a) {
     const f = [...document.querySelectorAll("#knobs fieldset")].find((x) => x.querySelector("legend").textContent === where[0]);
     const k = f && f.querySelector(`[data-knob="${where[1]}"]`);
     const el = k && k.querySelector(where[2]);
@@ -556,6 +603,7 @@ function select(name) {
   $("#insp-title").textContent = spec.title || name;
   renderKnobs();
   const views = spec.views && spec.views.length ? spec.views : b.order;
+  $("#panels").style.minHeight = "";
   $("#panels").replaceChildren(...(spec.note ? [notePanel(spec.note)] : []), ...views.map((v) => panel(name, v)));
   $("#panels").style.gridTemplateColumns = "";     // the last panels' columns are not theirs: for a frame they were wider than a phone
   Layout.flow($("#panels"));
@@ -587,7 +635,8 @@ function picked(name) {
   select(name);
   clearTimeout(bringing);
   bringing = setTimeout(() => {
-    const first = $("#panels .panel"), pop = $("#ge-pop");
+    // the first view, not the note above it: a note on the screen shows nothing of the block's work (folded views: the note is all)
+    const first = [...document.querySelectorAll("#panels .panel[data-view]")].find((p) => p.offsetHeight) || $("#panels .panel"), pop = $("#ge-pop");
     if (S.sel !== name || !first || seenEnough(first) || (pop && !pop.hidden) || $(".zoom-view")) return;
     // from the block's title where its settings leave the first view on the screen, else down to that view
     const head = $(".insp-head"), gap = first.getBoundingClientRect().top - head.getBoundingClientRect().top;
@@ -689,7 +738,7 @@ function followLoop(packet) {
   if (moved && S.sel && !editing()) renderKnobs();
 }
 function handle(h, body) {
-  if (h.view === "session") { onSession(h); S.streaming = true; Presence.running(); ChainPresets.streaming(); if (S.gaveUp) { Presence.say(S.gaveUp); S.gaveUp = null; } return resend(); }
+  if (h.view === "session") { onSession(h); S.streaming = true; Presence.running(); ChainPresets.streaming(); return resend(); }
   if (h.view === "status") return onStatus(h);
   const name = h.block || "rx", b = blk(name);
   const basis = h.bases ? h.bases.join("+") : h.basis;     // a drawing from two sources names both
@@ -876,7 +925,7 @@ function fold() {
   if (!note) return;
   let s = $(".folded", note);
   if (all && !s) { s = document.createElement("span"); s.className = "folded"; note.append(s); }
-  if (s) s.textContent = all ? (absent ? "" : " ") + views.map((p) => $(".withheld-note", p).textContent).join(" ") : "";
+  if (s) s.textContent = all ? (absent ? "" : " ") + [...new Set(views.map((p) => $(".withheld-note", p).textContent))].join(" ") : "";
 }
 
 // A block's badges: a view's basis, or "withheld" for a view this backend gives no data for ("absent" for one the

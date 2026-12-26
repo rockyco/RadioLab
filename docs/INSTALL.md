@@ -215,6 +215,22 @@ Everything else is listed under What is commercial; `tests/boundary.py` fails if
 ## Releases
 
 <!-- releases: rendered by `python -m radiolab.release notes`, held by tests/test_release.py -->
+### 0.3.6 (2026-12-26): A tapped block shows its picture, and the page says when a preset changes the backend
+
+- Choosing a block brings its first view onto the screen. Before, the page stopped at the block's note, and on a phone the picture could stay below the screen.
+- While a new preset or backend loads, the loading line stays on the screen for a reader who has scrolled into the plots. Before, that reader could see an empty page until the new run came.
+- A reason that holds for every view of a block is given once, not once for each view.
+- The help text names the double tap and the × button, and the × of an enlarged plot is at least 40 pixels wide and high.
+- A preset runs on the backend in use where that backend can run it. Where it cannot, the preset runs on math, and a line on the page says that the backend changed and why. Before, the change came without a word.
+- The preset menu names no preset while the backend shows a run of its own: the board's recording, or the recorded RTL runs of the Wi-Fi demo.
+- A run with little to show no longer leaves a reader with an empty screen: the page goes to the block.
+- A number typed between two steps of a slider is shown as it runs. Before, its box showed the rounded number.
+- A number between two recorded points goes to the nearest one, and the page says so. Before, it was refused.
+- A setting that the server puts off is sent again, unless a newer value of it was sent after it, and a setting that a new chain does not have is named.
+- A run that arrives while a number is typed leaves that box and its digits alone and redraws the others. Before, the digits were lost or sent half typed, and the other boxes kept the values of the run before.
+- In the Wi-Fi demo, the visitor's own numbers come back when the backend goes from rtl back to math. Before, the recorded run's numbers stayed.
+- The server's answer to a preset gives the backends that cannot run it, each with its reason, in the field not_on. It replaces keeps_backend.
+
 ### 0.3.5 (2026-12-25): Menus that keep what was chosen, and a page that says it is loading
 
 - A backend, a preset and a speed chosen one after another all hold, in every order, also while a run is still loading. Before, the later answer could put the backend back, and a speed chosen while a stream opened was shown but not played.
