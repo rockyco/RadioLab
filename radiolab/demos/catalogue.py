@@ -33,6 +33,9 @@ DEMOS: tuple[dict, ...] = (
      "summary": "The synchronisation front of an 802.11 receiver: find the packet, estimate and remove the carrier "
                 "offset, find its first sample; each estimate judged against the truth.",
      "profile": "radiolab.demos.wlansync:Wlansync", "serve": "radiolab.demos.wlansync"},
+    {"id": "starlink_ku", "title": "Satellite internet downlink (Ku band)",
+     "summary": "A satellite passes overhead at 27,000 km/h; a receiver finds its frames, follows their frequency and reads a picture out of them.",
+     "profile": "radiolab.demos.starlink:Starlink", "serve": "radiolab.demos.starlink"},
 )
 SHOWN = ("id", "title", "summary")
 MAX_BYTES, MAX_URL = 64 << 10, 2048                 # a list of a few demos is far smaller; read no more than that

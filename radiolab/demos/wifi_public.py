@@ -28,6 +28,7 @@ import shutil
 import struct
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from .. import release
@@ -281,8 +282,13 @@ def main(argv=None) -> int:
     if beside is not None and (beside / "gallery.json").is_file():
         from . import wlansync_public
         mounts = wlansync_public.mount(beside, root, visitors)
+    from . import starlink_public
+    mounts |= starlink_public.mount(root, visitors)        # {} without its wheel, so this too needs no option of the unit's
+    where = {m.demos.body["current"]: at.strip("/") + "/" for at, m in mounts.items()}
+    menu = [{"id": Live.DEMO, "url": "../"}, *({"id": d, "url": "../" + at} for d, at in where.items())]
+    mounts = {at: replace(m, demos=catalogue.Page(m.demos.body["current"], menu)) for at, m in mounts.items()}      # every other page served here
     demos = (catalogue.page(s, args.demos, Live.DEMO) if args.demos or not mounts else      # a bad --demos stops here
-             catalogue.Page(Live.DEMO, [{"id": at.strip("/"), "url": at.strip("/") + "/"} for at in mounts]))
+             catalogue.Page(Live.DEMO, [{"id": d, "url": at} for d, at in where.items()]))
     print(json.dumps({"mounts": sorted(mounts), "gallery_points": len(gallery["runs"]) if gallery else 0, "board": bool(args.board)}),
           file=sys.stdout, flush=True)
     serve(None, "127.0.0.1", args.port, args.rate, loop=True, visitors=visitors, updates=args.updates_from,

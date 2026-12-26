@@ -1,0 +1,18 @@
+{
+ "title": "Flyaround view of ISS after undocking",
+ "id": "s132e012208",
+ "date": "2010-05-23",
+ "file_url": "https://images-assets.nasa.gov/image/s132e012208/s132e012208~orig.jpg",
+ "source_page": "https://images.nasa.gov/details/s132e012208",
+ "credit": "NASA (crew of STS-132)",
+ "terms": "Public domain (a work of the United States government). NASA asks to be acknowledged as the source; a use must not imply its endorsement.",
+ "terms_page": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+ "sha256": "8b33d6c6750636fbf2cba423d94abd4fc02eac62ceddf2c331fd710aa68c3e57",
+ "made_by": "turned by 180 degrees, resized",
+ "copies": {
+  "station_large.jpg": {
+   "bytes": 28640,
+   "sha256": "0b864a7edc5f328afb14d8099296dde962ea4006f0cc3399ca6e9d09bfa38575"
+  }
+ }
+}

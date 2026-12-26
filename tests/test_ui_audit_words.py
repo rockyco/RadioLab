@@ -96,7 +96,7 @@ def test_the_public_tier_reads_tooltips_and_aria_labels():
         with urllib.request.urlopen(f"http://127.0.0.1:{int(pf.read_text().split()[0])}/json/list") as r:
             c = _Cdp(next(t for t in json.load(r) if t["type"] == "page")["webSocketDebuggerUrl"])
         for _ in range(100):
-            if c.eval("document.readyState") == "complete":
+            if c.eval("document.readyState === 'complete' && !!document.getElementById('gone')"):  # not Chrome's blank first page
                 break
             time.sleep(0.1)
         got = c.eval(U.ATTRS)

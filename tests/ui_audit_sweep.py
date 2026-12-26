@@ -34,12 +34,14 @@ from ui_audit_exact import Reader
 
 OPEN = Path(__file__).with_name("ui_sweep_open.json")   # known-open page faults: printed as FAIL, listed, not counted
 WIDTHS = ((1280, 900, False), (390, 844, True))   # the first is the one liveness is sampled at
+REPEATS_S = 6.0                                     # and at most this long where a run is sent again until the next is ready
 PACKETS = 3                                         # the liveness window, in packets that arrived
 
 PAGE_JS = r"""
 window.__sw || (window.__sw = (() => {
   const fnv = (s, h = 2166136261) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   const fnvb = (u, h = 2166136261) => { for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 16777619); } return h >>> 0; };
+  let run = 0, perRun = null;                 // the runs begun, each with its session header, and the packets it says a run holds
   const msgs = [], statuses = [], last = {}, reading = {on: false}, runs = [];   // on: runs are read, recorded and not drawn (ui_audit_exact)
   const leaves = (o, p, num, str) => {
     if (o == null) return;
@@ -52,7 +54,7 @@ window.__sw || (window.__sw = (() => {
   handle = function (h, body) {
     try {
       if (h.view === 'status') statuses.push({t: performance.now(), state: h.state, message: h.message || '', later: !!h.later});
-      else if (h.view === 'session') { if (reading.on) runs.push({after: statuses.length, ms: []}); }
+      else if (h.view === 'session') { run++; perRun = h.throughput ? h.throughput.packets : null; if (reading.on) runs.push({after: statuses.length, ms: []}); }
       else if (h.view !== 'session') {
         const {packet, ...rest} = h, num = {}, str = {};       // packet: the arrival counter, not the data
         const {t: stamp, ...data} = rest;                     // t: the stream time it was sent at, not the data
@@ -73,7 +75,7 @@ window.__sw || (window.__sw = (() => {
         }
         const key = (fnv(JSON.stringify(data)) ^ dh) >>> 0, block = h.block == null ? '?' : h.block, series = h.series == null ? null : String(h.series);
         if (reading.on && packet != null) { if (runs.length) runs[runs.length - 1].ms.push({block, view: h.view, series, packet, key}); return; }
-        msgs.push({t: performance.now(), block, view: h.view, series, packet, key, num, str});
+        msgs.push({t: performance.now(), run, block, view: h.view, series, packet, key, num, str});
         if (msgs.length > 6000) msgs.splice(0, 2000);
       }
     } catch (e) { (window.__errs ||= []).push('sweep hook: ' + e); }
@@ -157,7 +159,7 @@ window.__sw || (window.__sw = (() => {
       });
     }
     return out; }
-  return {msgs, reading, runs, statuses, sig, rewrites, blank, counters, layout, now: () => performance.now()};
+  return {perRun: () => perRun, msgs, reading, runs, statuses, sig, rewrites, blank, counters, layout, now: () => performance.now()};
 })(), true);
 if (!window.__swErr) { window.__swErr = 1; window.__errs ||= [];
   window.addEventListener('error', (e) => window.__errs.push(String(e.message)));
@@ -407,28 +409,37 @@ class Sweep:
 
     # -- one state: liveness, blank, counters, layout at each width, the gallery, the console ------------------------
     def window(self):
-        """Samples of every visible panel over ``PACKETS`` packets that arrived; (t0, signatures, counters, msgs)."""
+        """Samples of every visible panel over ``PACKETS`` packets that arrived; (t0, signatures, counters, msgs). The
+        messages end where the last look's wait begins: what arrives later could be painted after that look. A stream that
+        repeats a run until its next is ready is watched on until every panel was seen to redraw, for ``REPEATS_S`` at most."""
         t0 = self.js("__sw.now()")
         ps = self.js("S.header && S.header.packet_s") or 0.25
         first = f"__sw.msgs.some((m) => m.t >= {t0} && m.packet != null)"
         wait = time.monotonic() + 120             # a set re-runs the chain first (14 s here, longer on a loaded host):
         while time.monotonic() < wait and not self.js(first):     # the window opens with the run's first packet
             time.sleep(0.5)
-        self.sampled = self.js("__sw.now()")                      # liveness: what arrived before the first look is behind it
-        sigs, cnts, end = [self.js("__sw.sig()")], [self.js("__sw.counters()")], time.monotonic() + max(25.0, 12 * ps)
-        r0 = self.js("__sw.rewrites()")
+        self.sampled, first_look = self.js("[__sw.now(), __sw.sig()]")      # liveness: what arrived before the first look is behind it (one
+        sigs, cnts, end = [first_look], [self.js("__sw.counters()")], time.monotonic() + max(25.0, 12 * ps)     # call: nothing is painted between the two)
+        r0, longest = self.js("__sw.rewrites()"), time.monotonic() + REPEATS_S
         while time.monotonic() < end:
             time.sleep(max(0.25, ps / 2))
             sigs.append(self.js("__sw.sig()")); cnts.append(self.js("__sw.counters()"))
-            got = self.js(f"new Set(__sw.msgs.filter((m) => m.t >= {t0} && m.packet != null).map((m) => m.packet)).size")
-            if got > PACKETS:
+            got = self.js(f"new Set(__sw.msgs.filter((m) => m.t >= {t0} && m.packet != null).map((m) => m.{self.counts_by()})).size")
+            if got > PACKETS and (self.counts_by() != "run" or time.monotonic() > longest or all(len({s[3] for x in sigs for s in x if s[0] == p[0]}) > 1 for p in sigs[0])):
                 break
+        ended = self.js("__sw.now()")
         time.sleep(max(0.3, ps)); sigs.append(self.js("__sw.sig()"))
         self.rewrites = (r0, self.js("__sw.rewrites()"))          # the text panels the page rewrote in the window
-        return t0, sigs, cnts, self.msgs_since(t0)
+        return t0, sigs, cnts, [m for m in self.msgs_since(t0) if m["t"] <= ended]
+
+    def counts_by(self):
+        """What tells one arrival from the next: the packet's number, or, where the session header says a run holds one
+        packet (its number is always 0), the run. A longer run that sends one packet again and again is a stall."""
+        return "run" if self.js("__sw.perRun()") == 1 else "packet"
 
     def liveness(self, label, sigs, ms):
-        problems, static, n_pk = [], [], len({m["packet"] for m in ms if m["packet"] is not None})
+        by = self.counts_by()
+        problems, static, n_pk = [], [], len({m[by] for m in ms if m["packet"] is not None})
         if n_pk < PACKETS:
             held = self.js(HELD_JS)
             problems.append(f"the stream stalled: {n_pk} packet(s) arrived in the window"

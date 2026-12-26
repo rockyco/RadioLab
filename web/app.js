@@ -450,7 +450,10 @@ function replayEnded(h) {   // a recorded board run ended: its last packet stays
 
 // The graph's guide says what this page offers (the session header): the editor's sentences only where the chain
 // can be edited, and only the badges of the bases its views draw on (``bases``; every one where the header names none).
+// Until a header came (a visitor waiting for a place) it says nothing: it would describe what the page may not have.
+document.querySelectorAll(".graph-guide").forEach((e) => { e.hidden = true; });
 function guide(h) {
+  document.querySelectorAll(".graph-guide").forEach((e) => { e.hidden = false; });
   const off = h.chain_edit === false, bases = Array.isArray(h.bases) ? h.bases : null;
   document.querySelectorAll(".graph-guide [data-guide=edit]").forEach((e) => { e.style.display = off ? "none" : ""; });
   document.querySelectorAll(".graph-guide [data-basis]").forEach((e) => {
